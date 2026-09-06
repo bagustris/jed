@@ -68,6 +68,17 @@ ok('containsKanji true for supplementary-plane kanji 𠮟る', containsKanji('�
   }
 }
 
+// english index ranking: "plan" has 260+ exact-token matches, far more than
+// a typical display cap -- without ranking by commonality first, truncating
+// in raw JMdict-id order drops 計画 (the common, obvious translation) in
+// favor of much rarer entries that merely happen to come first.
+{
+  const idx = readJSON('data/index/english/p.json');
+  const results = rankEnglishIndexResults(idx, 'plan', 40);
+  ok('common translation 計画/けいかく for "plan" survives truncation to the cap',
+    results.some((r) => r.r === 'けいかく' && r.k === '計画'));
+}
+
 // isExactReadingMatch: exact conversion (e.g. romaji "taberu" -> たべる)
 // should short-circuit the English fallback; a bare prefix should not.
 {

@@ -107,6 +107,13 @@ def build_words():
 
         preview_k = kanji_forms[0]["text"] if kanji_forms else None
         preview_r = primary_reading
+        # Same "is this word common" test the frontend's scoreWordMatch()
+        # uses (js/search.js) -- lets rankEnglishIndexResults() rank a
+        # bucket's exact-token matches by commonality *before* truncating to
+        # its display cap, instead of truncating in arbitrary JMdict-id
+        # order first (which could drop a word's most common translation,
+        # e.g. "plan" -> 計画, in favor of far rarer entries).
+        preview_common = any(k.get("common") for k in kanji_forms) or any(r.get("common") for r in kana_forms)
 
         for k in kanji_forms:
             b = kanji_index_bucket(k["text"][0])
@@ -120,7 +127,7 @@ def build_words():
             b = english_bucket(tok)
             bucket_map = english_index.setdefault(b, {})
             bucket_map.setdefault(tok, []).append({
-                "seq": seq, "shard": shard, "k": preview_k, "r": preview_r,
+                "seq": seq, "shard": shard, "k": preview_k, "r": preview_r, "c": preview_common,
             })
 
     os.makedirs(os.path.join(DATA, "words"), exist_ok=True)

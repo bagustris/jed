@@ -57,10 +57,19 @@
     return results.slice(0, limit || 50);
   }
 
-  // bucketObj: {token: [{seq,shard,k,r}]} as shipped in data/index/english/<bucket>.json
+  // bucketObj: {token: [{seq,shard,k,r,c}]} as shipped in
+  // data/index/english/<bucket>.json. `c` (common) lets a token with more
+  // matches than `cap` (e.g. "plan" has 260+ exact hits) rank its most
+  // common translations to the front before the final slice(0, cap) --
+  // otherwise the cut is just JMdict-id order, which can drop a word's most
+  // common translation (e.g. 計画 for "plan") in favor of far rarer ones.
+  function byCommon(a, b) {
+    return (b.c ? 1 : 0) - (a.c ? 1 : 0);
+  }
+
   function rankEnglishIndexResults(bucketObj, token, limit) {
     const cap = limit || 50;
-    const exact = (bucketObj[token] || []).map((r) => ({ ...r, exact: true }));
+    const exact = (bucketObj[token] || []).slice().sort(byCommon).map((r) => ({ ...r, exact: true }));
     const out = [...exact];
     // `break scan` bounds the *whole* scan at cap*3, not just the current
     // key's inner loop -- an unlabeled `break` here only exited the inner
@@ -69,7 +78,7 @@
     scan: if (out.length < cap) {
       for (const key of Object.keys(bucketObj)) {
         if (key === token || !key.startsWith(token)) continue;
-        for (const r of bucketObj[key]) {
+        for (const r of [...bucketObj[key]].sort(byCommon)) {
           out.push({ ...r, exact: false });
           if (out.length >= cap * 3) break scan; // bound the scan on pathological buckets
         }
