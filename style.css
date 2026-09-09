@@ -38,6 +38,8 @@ html, body {
   color: var(--fg);
   font-family: "Hiragino Sans", "Yu Gothic", "Noto Sans JP", system-ui, -apple-system, sans-serif;
   min-height: 100%;
+  /* Suppress Android Chrome's pull-to-refresh mid-session. */
+  overscroll-behavior-y: contain;
 }
 
 .hidden { display: none !important; }
@@ -350,12 +352,17 @@ html, body {
 
 /* --- Settings dialog (shared pattern) --- */
 
+/* The overlay is its own scroller (and the panel is centred with auto
+   margins rather than flex alignment) so a swipe over a panel taller than the
+   viewport scrolls the dialog instead of chaining to the document and
+   triggering pull-to-refresh. */
 .settings-overlay {
   position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4);
-  display: flex; align-items: center; justify-content: center; padding: 1rem; z-index: 100;
+  display: flex; justify-content: center; padding: 1rem; z-index: 100;
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
 }
 .settings-panel {
-  width: 100%; max-width: 360px; background: var(--card-bg);
+  margin: auto; width: 100%; max-width: 360px; background: var(--card-bg);
   border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.2rem 1.2rem;
 }
 .settings-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4rem; }
