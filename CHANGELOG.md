@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 Perviously it adheres semver, but now calver (since version 2026.08.24
 
+## [2026.12.14]
+
+### Fixed
+- Updating this app no longer deletes the offline caches of other apps on the same
+  site; only this app's old caches are removed.
+
 ## [2026.09.07]
 
 ### Fixed
