@@ -1,4 +1,6 @@
 const CACHE_VERSION = 'jed-v5';
+// Every app on this origin shares CacheStorage: only ever delete our own caches.
+const CACHE_PREFIX = 'jed-';
 
 // Only the app shell + the two small tables needed immediately (romaji-kana
 // conversion, radical picker) are precached. Everything else under data/ --
@@ -34,7 +36,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((key) => key !== CACHE_VERSION).map((key) => caches.delete(key)))
+      Promise.all(keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_VERSION).map((key) => caches.delete(key)))
     )
   );
   self.clients.claim();
