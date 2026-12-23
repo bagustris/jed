@@ -11,7 +11,7 @@ day. They are stamped automatically on push to `main` (see
 The version shown in Settings → About is read from the latest entry below, so
 this file is the single source of truth for the app version.
 
-## [Unreleased]
+## [2026-12-23.2]
 
 ### Changed
 - Entry page: only the main spelling is shown large. Other forms are listed on a
