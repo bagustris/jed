@@ -237,7 +237,9 @@
 
     // Previous results stay up until the new ones replace them; only a slow
     // connection gets to see this message.
-    const slow = setTimeout(() => { searchStatus.textContent = '検索中... Searching...'; }, 250);
+    const slow = setTimeout(() => {
+      if (mySeq === searchSeq) searchStatus.textContent = '検索中... Searching...';
+    }, 250);
     const { romajiInput, searchBoth } = settings.get();
     let found;
     try {
