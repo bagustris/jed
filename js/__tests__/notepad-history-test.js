@@ -32,6 +32,7 @@ function ok(desc, cond) {
   ok('tag removed', !np.list()[0].tags.includes('food'));
   ok('byTag finds it', np.byTag('verb').length === 1);
   ok('byTag misses unrelated', np.byTag('nonexistent').length === 0);
+  ok('still saved when a data update files the word elsewhere', np.isSaved('1358280', 'だ'));
   np.remove('1358280', 'た');
   ok('removed', np.list().length === 0);
 }
@@ -49,6 +50,18 @@ function ok(desc, cond) {
   ok('cap enforced at max=3', h.list().length === 3);
   h.clear();
   ok('clear empties', h.list().length === 0);
+}
+
+// --- full or blocked storage ---
+{
+  const refusing = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); } };
+  const h = ViewHistory.create(refusing);
+  let threw = false;
+  try { h.record({ kind: 'kanji', char: '食' }); } catch (e) { threw = true; }
+  ok('history.record survives a full storage', !threw);
+  const s = require('../settings.js').create(refusing);
+  s.set({ theme: 'dark' });
+  ok('settings keep working for the session', s.get().theme === 'dark' && s.get().romajiInput === true);
 }
 
 console.log(`notepad+history: ${pass} passed, ${fail} failed`);

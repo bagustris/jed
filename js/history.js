@@ -31,7 +31,7 @@
     }
 
     function key(item) {
-      return item.kind === 'kanji' ? `kanji:${item.char}` : `word:${item.shard}:${item.seq}`;
+      return item.kind === 'kanji' ? `kanji:${item.char}` : `word:${item.seq}`;
     }
 
     function list() {
@@ -42,7 +42,8 @@
     function record(item) {
       const entries = readAll().filter((e) => key(e) !== key(item));
       entries.unshift({ ...item, viewedAt: Date.now() });
-      writeAll(entries.slice(0, max));
+      // Storage may be full or blocked; that must not stop an entry from opening.
+      try { writeAll(entries.slice(0, max)); } catch (e) { /* not recorded */ }
     }
 
     function clear() {

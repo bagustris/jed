@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Build data/word-sentences.json: example sentences for a specific WORD,
-keyed by entry id -- the same id used as the key in data/words/*.json
-shards.
+"""Build data/sentences/word/: example sentences for a specific WORD, keyed
+by JMdict entry id.
 
-This is the per-word counterpart to kanji-sentences.json. That file
+This is the per-word counterpart to data/sentences/kanji/. That one
 broadcasts each sentence to every kanji CHARACTER it contains, which is the
 right call for a kanji detail page (build vocabulary around the character)
 but wrong for a word entry page: a sentence about 履く "to wear" doesn't
@@ -42,18 +41,16 @@ Usage:
   python3 build_word_sentences.py /tmp/jed-build
 """
 import bz2
-import glob
 import json
 import os
 import re
 import sys
 import urllib.request
 
-from _common import find_one
+from _common import find_one, seq_bucket, stamp_data_version, write_buckets
+from _words import iter_words
 
 SCRATCH = sys.argv[1] if len(sys.argv) > 1 else "/tmp/jed-build"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "data")
 
 TARGET_PER_WORD = 5
 TATOEBA_BASE = "https://downloads.tatoeba.org/exports/per_language"
@@ -166,16 +163,12 @@ def build_source_a(examples_path):
 def add_source_b(out, tatoeba_pairs):
     # Which compound words does source A not already cover?
     seqs_by_word = {}
-    for path in glob.glob(os.path.join(DATA, "words", "*.json")):
-        with open(path, encoding="utf-8") as f:
-            shard = json.load(f)
-        for seq, e in shard.items():
-            if seq in out:
-                continue
-            k = e.get("k")
-            word = k[0]["t"] if k else None
-            if word and is_kanji_compound(word):
-                seqs_by_word.setdefault(word, []).append(seq)
+    for seq, _shard, e in iter_words():
+        if seq in out:
+            continue
+        word = e["k"][0]["t"] if e["k"] else None
+        if word and is_kanji_compound(word):
+            seqs_by_word.setdefault(word, []).append(seq)
 
     char_index = {}
     for i, (jp, _en) in enumerate(tatoeba_pairs):
@@ -204,9 +197,6 @@ def add_source_b(out, tatoeba_pairs):
 
 
 def main():
-    if not glob.glob(os.path.join(DATA, "words", "*.json")):
-        raise SystemExit(f"missing {DATA}/words/*.json -- run build_data.py first")
-
     out = build_source_a(find_one(SCRATCH, "jmdict-examples-eng-*.json"))
     print(f"source A (JMdict-curated examples): {len(out)} words", file=sys.stderr)
 
@@ -217,13 +207,10 @@ def main():
     print(f"source B (full Tatoeba corpus, literal whole-word match): "
           f"{matched}/{needed} remaining compound words matched", file=sys.stderr)
 
-    out_path = os.path.join(DATA, "word-sentences.json")
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
-
+    write_buckets("sentences/word", out, seq_bucket)
     total_pairs = sum(len(v) for v in out.values())
-    size = os.path.getsize(out_path)
-    print(f"word-sentences.json: {len(out)} words, {total_pairs} sentence pairs, {size/1e6:.2f} MB")
+    print(f"sentences/word: {len(out)} words, {total_pairs} sentence pairs")
+    stamp_data_version()
 
 
 if __name__ == "__main__":

@@ -34,6 +34,10 @@ eq('kanpai', 'かんぱい'); // n before non-y consonant
 eq('ga', 'が'); eq('pa', 'ぱ'); eq('da', 'だ'); eq('ji', 'じ'); eq('zu', 'ず');
 // alternate romaji spellings ported from translation.dat
 eq('dza', 'じゃ'); eq('wo', 'お');
+// loanword syllables, which the ported table only has in katakana
+eq('sofa', 'そふぁ'); eq('paatii', 'ぱあてぃい'); eq('shefu', 'しぇふ');
+// Hepburn spellings and typed long-vowel marks
+eq('matcha', 'まっちゃ'); eq('shimbun', 'しんぶん'); eq('sammyaku', 'さんみゃく'); eq('ko-hi-', 'こーひー');
 // mixed / passthrough (already kana, or a character with no romaji mapping)
 eq('ひと', 'ひと'); eq('あka', 'あか');
 // full word examples

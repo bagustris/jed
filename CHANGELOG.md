@@ -2,7 +2,54 @@
 
 All notable changes to this project will be documented in this file.
 
-Perviously it adheres semver, but now calver (since version 2026.08.24
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versions were semantic up to 1.1.2 and `YYYY.MM.DD` up to 2026.12.14. Now they are
+`YYYY-MM-DD.N`: the release date plus a counter, `.1` for the first release that
+day. They are stamped automatically on push to `main` (see
+`scripts/bump-version.py`); describe your change under `## [Unreleased]`.
+
+The version shown in Settings → About is read from the latest entry below, so
+this file is the single source of truth for the app version.
+
+## [Unreleased]
+
+### Added
+- **Check for updates** button in Settings: looks for a new release, installs it
+  and reloads.
+- Search by inflected form: 食べました, `tabemashita` or 行けなかった find 食べる / 行く,
+  勉強する finds 勉強, and the result says which form it is.
+- English search with several words (`ice cream`, `look for`).
+- The search text is part of the URL, so reloading keeps it and it can be shared.
+- Radicals that can't be combined with the current selection are greyed out.
+- `/` jumps to the search box, Escape closes Settings.
+- Usage notes on entries are spelled out ("usually written in kana", not "uk").
+
+### Changed
+- Much faster: the dictionary data is split into small files. Searching "dog"
+  downloads about 0.03 MB instead of 6.4 MB, and opening a word no longer loads a
+  2.8 MB sentence file.
+- Downloaded dictionary data is kept across app updates and no longer re-fetched
+  on every use.
+- English results put the most direct translation first (water: 水, not 井戸).
+- A new release no longer reloads the page while it is in use.
+- Release versions are now `YYYY-MM-DD.N`.
+
+### Fixed
+- Katakana words couldn't be found by romaji or hiragana (`terebi`, `koohii`), and
+  romaji such as `fa`, `ti`, `she` was converted to "null".
+- Words sharing a spelling: only one of them was found by kanji (今日, 上手).
+- Words couldn't be found by a secondary reading starting with another kana
+  (みょうにち for 明日).
+- English results were missing when the word was also a Japanese reading (`sun`,
+  `hate`), and searching `constructor` could fail.
+- `tsuzuku`, `matcha`, `shimbun` and other Hepburn spellings.
+- Conjugation: ある (was あいます), 問う, くれる, 愛する, かっこいい; する nouns such as 勉強
+  had no table at all.
+- Clearing the search box during a search no longer brings results back; opening
+  two words quickly no longer shows the wrong one.
+- Pages open at the top, and going back returns to the previous scroll position.
+- Opening an entry no longer fails when browser storage is full.
+- Spellings that JMdict lists for searching only are no longer displayed.
 
 ## [2026.12.14]
 

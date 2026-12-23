@@ -1,7 +1,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { groupByStroke, intersectKanji } = require('../radicals.js');
+const { groupByStroke, intersectKanji, combinable } = require('../radicals.js');
 
 const radicals = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/radicals.json'), 'utf8'));
 
@@ -25,6 +25,23 @@ ok('言 radical set contains 語', withGon.includes('語'));
 const both = intersectKanji(radicals, ['言', '五']);
 ok('intersection of 言+五 is a subset of 言 alone', both.every((k) => withGon.includes(k)));
 ok('intersection of 言+五 contains 語', both.includes('語'));
+
+// combinable: exactly the radicals that leave at least one kanji
+{
+  const usable = combinable(radicals, ['言', '五']);
+  ok('combinable agrees with intersectKanji', radicals.every((r) => (
+    usable.has(r.char) === radicals.some((x) => x.char === r.char && x.kanji.some((k) => both.includes(k))))));
+  ok('nothing selected: only radicals without any kanji are left out', !combinable(radicals, []).has(radicals.find((r) => !r.kanji.length).char));
+}
+
+// Every radical chip on a kanji page links into the picker, so must exist there.
+{
+  const dir = path.join(__dirname, '../../data/kanji');
+  const known = new Set(radicals.map((r) => r.char));
+  const missing = new Set(fs.readdirSync(dir).flatMap((f) => (
+    Object.values(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))).flatMap((k) => k.radicals))).filter((r) => !known.has(r)));
+  ok(`all kanji components are in the picker (missing: ${[...missing]})`, missing.size === 0);
+}
 
 console.log(`radicals: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

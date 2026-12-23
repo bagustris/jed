@@ -7,12 +7,6 @@
   const viewHistory = ViewHistory.create();
   const settings = SettingsManager.create();
 
-  let kanjiDataCache = null;
-  async function getKanjiData() {
-    if (!kanjiDataCache) kanjiDataCache = await DataStore.kanjiData();
-    return kanjiDataCache;
-  }
-
   const POS_LABELS = {
     n: 'noun', 'n-suf': 'suffix noun', 'n-pref': 'prefix noun', pn: 'pronoun',
     vt: 'transitive', vi: 'intransitive', vs: 'suru verb', 'vs-i': 'suru verb', 'vs-s': 'suru verb',
@@ -24,9 +18,23 @@
     'adj-no': 'no-adjective', 'adj-pn': 'pre-noun adjectival', 'adj-t': 'taru-adjective', 'adj-f': 'prenominal',
     adv: 'adverb', 'adv-to': 'adverb (to)', conj: 'conjunction', ctr: 'counter', exp: 'expression',
     int: 'interjection', pref: 'prefix', suf: 'suffix', prt: 'particle', num: 'numeric', cop: 'copula',
+    'vs-c': 'su verb (archaic)', vz: 'zuru verb', vr: 'irregular ru verb', vn: 'irregular nu verb', 'v-unspec': 'verb',
     'aux-v': 'auxiliary verb', 'aux-adj': 'auxiliary adjective', aux: 'auxiliary', unc: 'unclassified',
   };
   function posLabel(code) { return POS_LABELS[code] || code; }
+
+  const MISC_LABELS = {
+    abbr: 'abbreviation', arch: 'archaic', char: 'character', chn: "children's language", col: 'colloquial',
+    company: 'company name', creat: 'creature', dated: 'dated', derog: 'derogatory', euph: 'euphemistic',
+    ev: 'event', fam: 'familiar', fem: "women's language", fict: 'fiction', form: 'formal', given: 'given name',
+    hist: 'historical', hon: 'honorific (sonkeigo)', hum: 'humble (kenjougo)', id: 'idiom', joc: 'humorous',
+    leg: 'legend', 'm-sl': 'manga slang', male: "men's language", myth: 'mythology', 'net-sl': 'internet slang',
+    obs: 'obsolete', 'on-mim': 'onomatopoeia', organization: 'organization', person: 'person', place: 'place name',
+    poet: 'poetical', pol: 'polite (teineigo)', product: 'product name', proverb: 'proverb', quote: 'quotation',
+    rare: 'rare', sens: 'sensitive', serv: 'service', sl: 'slang', surname: 'surname',
+    uk: 'usually written in kana', vulg: 'vulgar', work: 'work of art', yoji: 'four-character compound',
+  };
+  function miscLabel(code) { return MISC_LABELS[code] || code; }
 
   // --- toast ---
   let toastTimer = null;
@@ -73,32 +81,64 @@
   let pendingRadicalChar = null;
 
   function parseHash() {
-    const h = location.hash.replace(/^#\/?/, '');
-    const parts = h.split('/').filter(Boolean);
-    if (parts.length === 0) return { view: 'search' };
-    if (parts[0] === 'entry' && parts.length === 3) return { view: 'entry', shard: decodeURIComponent(parts[1]), seq: decodeURIComponent(parts[2]) };
-    if (parts[0] === 'kanji' && parts.length === 2) return { view: 'kanji', char: decodeURIComponent(parts[1]) };
-    if (views.includes(parts[0])) return { view: parts[0] };
-    return { view: 'search' };
+    let parts;
+    try {
+      parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    } catch (e) {
+      return { view: 'search' }; // malformed %-escape in a hand-edited URL
+    }
+    if (parts[0] === 'entry' && parts.length === 3) return { view: 'entry', shard: parts[1], seq: parts[2] };
+    if (parts[0] === 'kanji' && parts.length === 2) return { view: 'kanji', char: parts[1] };
+    if (parts[0] === 'search') return { view: 'search', query: parts[1] };
+    return { view: ['radicals', 'notepad', 'history'].includes(parts[0]) ? parts[0] : 'search' };
   }
 
   function navigateEntry(shard, seq) { location.hash = `#/entry/${encodeURIComponent(shard)}/${encodeURIComponent(seq)}`; }
   function navigateKanji(char) { location.hash = `#/kanji/${encodeURIComponent(char)}`; }
 
+  // Rendering a view waits on fetches, and the user may have moved on by the
+  // time they finish: each navigation bumps this, and renderers stop when the
+  // number they started with is no longer current.
+  let navigation = 0;
+  let currentView = null;
+  const scrollOf = {}; // list view -> where it was left, for coming back to it
+
+  // How many of our own pages lie behind this one, kept in its history entry
+  // so it stays right across back, forward and reload.
+  let depth = -1;
+  function trackDepth() {
+    const known = history.state && history.state.depth;
+    depth = known === undefined || known === null ? depth + 1 : known;
+    history.replaceState({ depth }, '');
+  }
+
   async function route() {
+    trackDepth();
     const r = parseHash();
+    if (currentView) scrollOf[currentView] = lastScrollY;
+    currentView = r.view;
+    const nav = ++navigation;
     for (const v of views) {
       document.getElementById(`view-${v}`).classList.toggle('hidden', v !== r.view);
     }
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === r.view));
 
-    if (r.view === 'entry') await renderEntryView(r.shard, r.seq);
-    else if (r.view === 'kanji') await renderKanjiView(r.char);
-    else if (r.view === 'radicals') await renderRadicalsView();
+    if (r.view === 'search') showSearch(r.query);
     else if (r.view === 'notepad') renderNotepadView();
     else if (r.view === 'history') renderHistoryView();
+    const isList = r.view !== 'entry' && r.view !== 'kanji';
+    window.scrollTo(0, (isList && scrollOf[r.view]) || 0);
+
+    if (r.view === 'entry') await renderEntryView(r.shard, r.seq, nav);
+    else if (r.view === 'kanji') await renderKanjiView(r.char, nav);
+    else if (r.view === 'radicals') await renderRadicalsView(nav);
   }
 
+  // Tracked continuously because by the time `hashchange` fires, the browser
+  // may already have moved the page for a back/forward navigation.
+  let lastScrollY = 0;
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  window.addEventListener('scroll', () => { lastScrollY = window.scrollY; }, { passive: true });
   window.addEventListener('hashchange', route);
 
   // ============================= Search view =============================
@@ -107,14 +147,6 @@
   const searchPreview = document.getElementById('search-preview');
   const searchResults = document.getElementById('search-results');
   const searchStatus = document.getElementById('search-status');
-
-  function wordEntryPreview(entry) {
-    const kanji = entry.k[0] ? entry.k[0].t : null;
-    const reading = entry.r[0] ? entry.r[0].t : '';
-    const gloss = entry.s[0] ? entry.s[0].gloss.join('; ') : '';
-    const common = entry.k.some((k) => k.c) || entry.r.some((r) => r.c);
-    return { kanji, reading, gloss, common, pos: entry.s[0] ? entry.s[0].pos : [] };
-  }
 
   // Furigana over the kanji portion of a word only -- strips the longest
   // common trailing run between the kanji form and its reading (the
@@ -136,16 +168,19 @@
     return `<ruby>${escapeHtml(kanjiHead)}<rt>${escapeHtml(readingHead)}</rt></ruby>${escapeHtml(tail)}`;
   }
 
-  function renderResultCard({ seq, shard, kanji, reading, gloss, common, pos, sources }, onClick, opts) {
+  function renderResultCard({ kanji, reading, gloss, common, pos, englishOnly, inflection, matchedReading }, onClick, opts) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'result-card';
-    const posStr = pos && pos.length ? `<span class="result-pos">${posLabel(pos[0])}</span>` : '';
+    const posStr = pos ? `<span class="result-pos">${escapeHtml(posLabel(pos))}</span>` : '';
     // Only flag results that surfaced *purely* via the English gloss index --
     // if a result also matched on the Japanese reading there's nothing
     // surprising about it showing up, so no badge is needed.
-    const sourceBadge = (sources && sources.length === 1 && sources[0] === 'en')
-      ? '<span class="result-source-badge">EN</span>' : '';
+    const badges = [
+      englishOnly && 'EN',
+      inflection, // the typed text is this form of the word
+      matchedReading && `= ${matchedReading}`, // found via a reading other than the one shown
+    ].filter(Boolean).map((text) => `<span class="result-source-badge">${escapeHtml(text)}</span>`).join('');
     const headword = (opts && opts.furigana && kanji)
       ? `<span class="kanji-form furigana-headword">${wordFurigana(kanji, reading)}</span>`
       : (kanji
@@ -155,7 +190,7 @@
       <div class="result-headword">
         ${common ? '<span class="result-common-star">&#9733;</span>' : ''}
         ${headword}
-        ${sourceBadge}
+        ${badges}
       </div>
       <div class="result-gloss">${posStr}${escapeHtml(gloss)}</div>
     `;
@@ -169,146 +204,139 @@
 
   let searchSeq = 0;
   let searchTimer = null;
+  let shownQuery = null; // what #search-results currently shows
 
   function runSearch() {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(doSearch, 150);
+    searchTimer = setTimeout(doSearch, 120);
   }
 
+  // The query is part of the URL, so a reload or a shared link brings it back.
+  function searchHash(query) { return query ? `#/search/${encodeURIComponent(query)}` : '#/search'; }
+
+  function showSearch(query) {
+    if (query !== undefined && query !== searchInput.value.trim()) searchInput.value = query;
+    if (searchInput.value.trim() !== shownQuery) {
+      clearTimeout(searchTimer);
+      doSearch();
+    }
+  }
+
+  const STALE_DATA_MESSAGE = '辞書が更新されました。再読み込みしてください The dictionary was updated — please reload the page';
+
   async function doSearch() {
-    const raw = searchInput.value.trim();
-    searchPreview.textContent = '';
-    searchResults.innerHTML = '';
-    searchStatus.textContent = '';
-    if (!raw) return;
-
+    // Before anything else: clearing the box must also cancel a running search.
     const mySeq = ++searchSeq;
-    const settingsNow = settings.get();
-    // Latin-letter input is ambiguous between romaji and an English word;
-    // kana/kanji input is unambiguously Japanese, so only the Latin case
-    // needs to search both directions.
-    const looksLatin = /^[a-zA-Z']+$/.test(raw);
-
-    let jaQuery = raw;
-    let jaHits, enHits = [];
-    try {
-      if (looksLatin && settingsNow.romajiInput) {
-        const table = await KanaConvert.load();
-        if (mySeq !== searchSeq) return;
-        jaQuery = KanaConvert.toHiragana(raw, table);
-      }
-      searchPreview.textContent = jaQuery !== raw ? jaQuery : '';
-      searchStatus.textContent = '検索中... Searching...';
-
-      jaHits = await Search.searchJapanese(jaQuery, 40);
-      if (mySeq !== searchSeq) return;
-
-      // jaHits came back via the fuzzy typo-tolerance fallback (exact/prefix
-      // search found nothing) -- surface the closest matched reading so the
-      // correction isn't silent.
-      if (jaHits.length && jaHits[0].fuzzy) {
-        searchPreview.textContent = `${jaQuery} → ${jaHits[0].entry.r[0].t}?`;
-      }
-
-      // Skip the English lookup entirely once Japanese already found what
-      // the user was almost certainly after (e.g. "taberu" exact-matching
-      // 食べる/たべる) -- saves a fetch/render pass for the common case.
-      if (looksLatin && settingsNow.searchBoth && !Search.isExactReadingMatch(jaHits, jaQuery)) {
-        enHits = await Search.searchEnglish(raw, 40);
-        if (mySeq !== searchSeq) return;
-      }
-    } catch (e) {
-      // A stale request that lost the race (a newer doSearch() already ran
-      // and updated the UI) must not clobber it with an error message.
-      if (mySeq !== searchSeq) return;
-      searchStatus.textContent = '検索エラー Search failed';
+    const raw = searchInput.value.trim();
+    shownQuery = raw;
+    if (parseHash().view === 'search') history.replaceState(history.state, '', searchHash(raw));
+    if (!raw) {
+      searchPreview.textContent = searchStatus.textContent = searchResults.innerHTML = '';
       return;
     }
 
-    // Merge both hit lists, deduping by shard+seq while tracking which
-    // path(s) surfaced each entry (for the "EN" source badge). Japanese
-    // hits already carry a full entry; English hits carry only a preview,
-    // so those still need a fetch to get a gloss.
-    const merged = Search.mergeResults(jaHits, enHits);
-
-    let resolved;
+    // Previous results stay up until the new ones replace them; only a slow
+    // connection gets to see this message.
+    const slow = setTimeout(() => { searchStatus.textContent = '検索中... Searching...'; }, 250);
+    const { romajiInput, searchBoth } = settings.get();
+    let found;
     try {
-      resolved = await Promise.all(merged.map(async (r) => {
-        const entry = r.entry || await Search.loadEntry(r.seq, r.shard);
-        return entry ? { ...r, entry } : null;
-      }));
+      found = await Search.search(raw, { romaji: romajiInput, english: searchBoth });
     } catch (e) {
       if (mySeq !== searchSeq) return;
-      searchStatus.textContent = '検索エラー Search failed';
+      shownQuery = null; // allow a retry of the same text
+      searchPreview.textContent = searchResults.innerHTML = '';
+      if (e.name === 'StaleDataError') {
+        searchStatus.textContent = STALE_DATA_MESSAGE;
+        updateNow();
+        return;
+      }
+      searchStatus.textContent = navigator.onLine === false
+        ? 'オフラインです Offline — this part of the dictionary hasn\'t been downloaded yet'
+        : '検索エラー Search failed';
       return;
+    } finally {
+      clearTimeout(slow);
     }
     if (mySeq !== searchSeq) return;
-    resolved = resolved.filter(Boolean);
 
-    const ranked = Search.rankMergedResults(resolved, jaQuery);
-    const results = ranked.map((r) => ({ seq: r.seq, shard: r.shard, sources: r.sources, ...wordEntryPreview(r.entry) }));
-
-    searchStatus.textContent = results.length ? `${results.length}件 results` : '';
+    const { results, kana, correction, incomplete } = found;
+    searchPreview.textContent = correction ? `${kana || raw} → ${correction}?` : kana || '';
+    searchStatus.textContent = results.length
+      ? `${results.length}件 results${incomplete ? ' (一部のみ partial — not everything could be loaded)' : ''}` : '';
     if (!results.length) {
       searchResults.innerHTML = '<div class="empty-state">見つかりませんでした<span>No matches found</span></div>';
       return;
     }
-    const frag = document.createDocumentFragment();
-    for (const r of results) {
-      frag.appendChild(renderResultCard(r, () => navigateEntry(r.shard, r.seq)));
-    }
-    searchResults.innerHTML = '';
-    searchResults.appendChild(frag);
+    searchResults.replaceChildren(...results.map((r) => renderResultCard(r, () => navigateEntry(r.shard, r.seq))));
   }
 
   searchInput.addEventListener('input', runSearch);
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    clearTimeout(searchTimer);
+    doSearch();
+    searchInput.blur(); // puts the on-screen keyboard away
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { closeSettings(); return; }
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea')) return;
+    e.preventDefault();
+    if (parseHash().view !== 'search') location.hash = searchHash(searchInput.value.trim());
+    searchInput.focus();
+    searchInput.select();
+  });
 
   // ============================= Entry detail =============================
 
-  async function renderEntryView(shard, seq) {
+  async function renderEntryView(shard, seq, nav) {
     const container = document.getElementById('entry-detail');
     container.innerHTML = '<p class="empty-state">読み込み中... Loading...</p>';
-    let entry;
+    let found;
     try {
-      entry = await Search.loadEntry(seq, shard);
+      found = await DataStore.entryBySeq(seq);
     } catch (e) {
+      if (nav !== navigation) return;
+      if (e.name === 'StaleDataError') {
+        container.innerHTML = `<p class="empty-state">${STALE_DATA_MESSAGE}</p>`;
+        updateNow();
+        return;
+      }
       container.innerHTML = '<p class="empty-state">読み込みに失敗しました<span>Couldn\'t load this entry &mdash; check your connection and try again</span></p>';
       return;
     }
+    if (nav !== navigation) return;
+    const entry = found && found.entry;
     if (!entry) {
       container.innerHTML = '<p class="empty-state">見つかりませんでした<span>Entry not found</span></p>';
       return;
     }
 
-    const primaryKanji = entry.k[0] ? entry.k[0].t : null;
-    const primaryReading = entry.r[0] ? entry.r[0].t : '';
-    viewHistory.record({
-      kind: 'word', seq, shard,
-      kanji: primaryKanji, reading: primaryReading,
-      gloss: entry.s[0] ? entry.s[0].gloss.join('; ') : '',
-    });
+    const kanjiForms = Search.displayForms(entry.k);
+    const readingForms = Search.displayForms(entry.r);
+    const { kanji: primaryKanji, reading: primaryReading, gloss } = Search.previewOf(found);
+    viewHistory.record({ kind: 'word', seq, shard, kanji: primaryKanji, reading: primaryReading, gloss });
 
-    const kanjiHtml = entry.k.length
-      ? entry.k.map((k, i) => `<span class="kanji-form" data-char-group="${i === 0 ? 'primary' : 'alt'}">${[...k.t].map((c) => isKanjiChar(c) ? `<span class="k-char" data-char="${escapeHtml(c)}" role="button" tabindex="0" aria-label="${escapeHtml(c)} kanji detail">${escapeHtml(c)}</span>` : escapeHtml(c)).join('')}</span>`).join('<span class="entry-alt-forms">, </span>')
+    const kanjiHtml = kanjiForms.length
+      ? kanjiForms.map((k, i) => `<span class="kanji-form" data-char-group="${i === 0 ? 'primary' : 'alt'}">${[...k.t].map((c) => isKanjiChar(c) ? `<span class="k-char" data-char="${escapeHtml(c)}" role="button" tabindex="0" aria-label="${escapeHtml(c)} kanji detail">${escapeHtml(c)}</span>` : escapeHtml(c)).join('')}</span>`).join('<span class="entry-alt-forms">, </span>')
       : '';
-    const readingsHtml = entry.r.map((r) => escapeHtml(r.t)).join('、');
+    const readingsHtml = readingForms.map((r) => escapeHtml(r.t)).join('、');
 
     const sensesHtml = entry.s.map((s) => `
       <li class="sense-item">
-        ${s.pos.map((p) => `<span class="sense-tags">${posLabel(p)}</span>`).join('')}
-        ${s.misc.map((m) => `<span class="sense-tags">${escapeHtml(m)}</span>`).join('')}
+        ${s.pos.map((p) => `<span class="sense-tags">${escapeHtml(posLabel(p))}</span>`).join('')}
+        ${s.misc.map((m) => `<span class="sense-tags">${escapeHtml(miscLabel(m))}</span>`).join('')}
         <span class="sense-gloss">${escapeHtml(s.gloss.join('; '))}</span>
       </li>
     `).join('');
 
     const saved = notepad.isSaved(seq, shard);
-    const gloss = entry.s[0] ? entry.s[0].gloss.join('; ') : '';
 
     container.innerHTML = `
       <div class="entry-header">
         <div>
           <div class="entry-headwords">${kanjiHtml || `<span class="kanji-form">${escapeHtml(primaryReading)}</span>`}</div>
-          ${entry.k.length ? `<div class="entry-readings">${readingsHtml}</div>` : ''}
+          ${kanjiForms.length ? `<div class="entry-readings">${readingsHtml}</div>` : ''}
         </div>
         <div class="entry-actions">
           <button type="button" id="btn-star" class="${saved ? 'active' : ''}" aria-label="Save to notepad">${saved ? '&#9733;' : '&#9734;'}</button>
@@ -353,7 +381,7 @@
 
     renderTagEditor(seq, shard);
     renderConjugation(entry, primaryReading, primaryKanji);
-    renderEntrySentences(seq, primaryKanji);
+    await renderEntrySentences(seq, primaryKanji);
   }
 
   function isKanjiChar(c) {
@@ -385,7 +413,7 @@
     const el = document.getElementById('tag-editor');
     if (!el) return;
     if (!notepad.isSaved(seq, shard)) { el.innerHTML = ''; return; }
-    const record = notepad.list().find((e) => e.seq === seq && e.shard === shard);
+    const record = notepad.list().find((e) => e.seq === seq);
     const chips = (record.tags || []).map((t) => `<span class="tag-chip" data-tag="${escapeHtml(t)}">${escapeHtml(t)}<button type="button" data-remove-tag="${escapeHtml(t)}">&times;</button></span>`).join('');
     el.innerHTML = `${chips}<input type="text" class="tag-input" placeholder="+ タグ tag" id="new-tag-input">`;
     el.querySelectorAll('[data-remove-tag]').forEach((b) => {
@@ -419,17 +447,18 @@
 
   // ============================= Kanji detail =============================
 
-  async function renderKanjiView(char) {
+  async function renderKanjiView(char, nav) {
     const container = document.getElementById('kanji-detail');
     container.innerHTML = '<p class="empty-state">読み込み中... Loading...</p>';
-    let kanjiData;
+    let info;
     try {
-      kanjiData = await getKanjiData();
+      info = await DataStore.kanjiInfo(char);
     } catch (e) {
+      if (nav !== navigation) return;
       container.innerHTML = '<p class="empty-state">読み込みに失敗しました<span>Couldn\'t load kanji data &mdash; check your connection and try again</span></p>';
       return;
     }
-    const info = kanjiData[char];
+    if (nav !== navigation) return;
     viewHistory.record({ kind: 'kanji', char });
 
     if (!info) {
@@ -488,14 +517,13 @@
   // specific word in context (see renderEntrySentences).
   async function renderKanjiWords(char) {
     const el = document.getElementById('kanji-words-container');
-    let allWords;
+    let words;
     try {
-      allWords = await DataStore.kanjiWords();
+      words = await DataStore.kanjiWords(char);
     } catch (e) {
       el.innerHTML = ''; // supplementary section -- fail quietly, don't block the rest of the page
       return;
     }
-    const words = allWords[char];
     if (!words || !words.length) { el.innerHTML = ''; return; }
 
     const frag = document.createDocumentFragment();
@@ -506,7 +534,7 @@
     list.className = 'results-list';
     for (const w of words) {
       list.appendChild(renderResultCard(
-        { kanji: w.k, reading: w.r, gloss: w.g, common: false, pos: [] },
+        { kanji: w.k, reading: w.r, gloss: w.g, common: false, pos: null },
         () => navigateEntry(w.shard, w.seq),
         { furigana: true },
       ));
@@ -518,12 +546,12 @@
   }
 
   // Example sentences for a word entry, shown directly below the
-  // conjugation table. Prefer data/word-sentences.json, which is keyed by
+  // conjugation table. Prefer data/sentences/word/, which is keyed by
   // entry seq and holds sentences tied to this specific word -- either
   // JMdict's own curated example, or (for compound words) a literal
   // whole-word match against Tatoeba's full sentence corpus -- built by
   // tools/build_word_sentences.py, which covers ~16% of multi-kanji
-  // compound words. For the rest, fall back to data/kanji-sentences.json,
+  // compound words. For the rest, fall back to data/sentences/kanji/,
   // which is keyed by kanji CHARACTER instead of by word (broadcast to
   // every kanji a sentence contains, for the kanji detail page) and
   // filtered here (hasWordBoundaryMatch) to sentences that contain the
@@ -541,13 +569,11 @@
 
     let sentences;
     try {
-      const allWordSentences = await DataStore.wordSentences();
-      sentences = allWordSentences[seq] || [];
+      sentences = await DataStore.wordSentences(seq) || [];
       if (!sentences.length && primaryKanji && primaryKanji.length > 1
           && [...primaryKanji].every(isKanjiChar)) {
         const firstKanjiChar = [...primaryKanji][0];
-        const allKanjiSentences = await DataStore.kanjiSentences();
-        const candidates = allKanjiSentences[firstKanjiChar] || [];
+        const candidates = await DataStore.kanjiSentences(firstKanjiChar) || [];
         sentences = candidates.filter((s) => hasWordBoundaryMatch(primaryKanji, s.jp));
       }
     } catch (e) {
@@ -583,7 +609,7 @@
       el.innerHTML = '<p class="conj-note">筆順は常用漢字のみ利用できます。<span>Stroke order is available for jōyō kanji only.</span></p>';
       return;
     }
-    const svgText = await DataStore.kanjivgSvg(char);
+    const svgText = await DataStore.kanjivgSvg(char).catch(() => null);
     if (!svgText) {
       el.innerHTML = '<p class="conj-note">筆順データが見つかりませんでした。<span>Stroke order data not found.</span></p>';
       return;
@@ -609,9 +635,9 @@
     svg.style.color = 'var(--accent)';
     svg.style.cursor = 'pointer';
     animateStrokeOrder(svg);
-    document.getElementById('btn-replay-stroke').addEventListener('click', () => animateStrokeOrder(svg));
+    el.querySelector('#btn-replay-stroke').addEventListener('click', () => animateStrokeOrder(svg));
     svg.addEventListener('click', () => animateStrokeOrder(svg));
-    document.getElementById('btn-toggle-numbers').addEventListener('click', () => {
+    el.querySelector('#btn-toggle-numbers').addEventListener('click', () => {
       el.querySelector('.stroke-order-box').classList.toggle('show-numbers-off');
     });
   }
@@ -635,9 +661,16 @@
 
   let selectedRadicals = [];
 
-  async function renderRadicalsView() {
-    const radicals = await DataStore.radicalsData();
+  async function renderRadicalsView(nav) {
     const picker = document.getElementById('radical-picker');
+    let radicals;
+    try {
+      radicals = await DataStore.radicalsData();
+    } catch (e) {
+      picker.innerHTML = '<p class="empty-state">読み込みに失敗しました<span>Couldn\'t load the radicals &mdash; check your connection and try again</span></p>';
+      return;
+    }
+    if (nav !== navigation) return;
     const groups = RadicalPicker.groupByStroke(radicals);
 
     if (pendingRadicalChar) {
@@ -657,7 +690,7 @@
         btn.type = 'button';
         btn.className = 'radical-btn' + (selectedRadicals.includes(r.char) ? ' selected' : '');
         btn.textContent = r.char;
-        btn.title = `${r.name} (${(r.readings || []).join(', ')})`;
+        btn.title = r.readings.length ? `${r.name} (${r.readings.join(', ')})` : r.name;
         btn.addEventListener('click', () => toggleRadical(r.char, radicals));
         row.appendChild(btn);
       }
@@ -692,6 +725,11 @@
     const heading = document.getElementById('radical-results-heading');
     const results = document.getElementById('radical-results');
     const matches = RadicalPicker.intersectKanji(radicals, selectedRadicals);
+    // Grey out radicals that would leave no kanji if added to the selection.
+    const combinable = RadicalPicker.combinable(radicals, selectedRadicals);
+    document.querySelectorAll('#radical-picker .radical-btn').forEach((b) => {
+      b.disabled = !combinable.has(b.textContent) && !selectedRadicals.includes(b.textContent);
+    });
     heading.classList.toggle('hidden', matches.length === 0);
     results.innerHTML = '';
     const frag = document.createDocumentFragment();
@@ -728,7 +766,7 @@
     const frag = document.createDocumentFragment();
     for (const e of entries) {
       frag.appendChild(renderResultCard(
-        { kanji: e.kanji, reading: e.reading, gloss: e.gloss, common: false, pos: [] },
+        { kanji: e.kanji, reading: e.reading, gloss: e.gloss, common: false, pos: null },
         () => navigateEntry(e.shard, e.seq),
       ));
     }
@@ -786,7 +824,7 @@
         frag.appendChild(btn);
       } else {
         frag.appendChild(renderResultCard(
-          { kanji: e.kanji, reading: e.reading, gloss: e.gloss, common: false, pos: [] },
+          { kanji: e.kanji, reading: e.reading, gloss: e.gloss, common: false, pos: null },
           () => navigateEntry(e.shard, e.seq),
         ));
       }
@@ -810,12 +848,14 @@
     document.getElementById('setting-furigana').checked = s.furiganaEnabled;
     settingsOverlay.classList.remove('hidden');
   });
-  document.getElementById('btn-settings-close').addEventListener('click', () => settingsOverlay.classList.add('hidden'));
-  document.getElementById('btn-home-title').addEventListener('click', () => { location.hash = '#/search'; });
-  settingsOverlay.addEventListener('click', (e) => { if (e.target === settingsOverlay) settingsOverlay.classList.add('hidden'); });
+  function closeSettings() { settingsOverlay.classList.add('hidden'); }
+  document.getElementById('btn-settings-close').addEventListener('click', closeSettings);
+  document.getElementById('btn-home-title').addEventListener('click', () => goTo('search'));
+  settingsOverlay.addEventListener('click', (e) => { if (e.target === settingsOverlay) closeSettings(); });
 
   document.getElementById('setting-romaji-input').addEventListener('change', (e) => {
     settings.set({ romajiInput: e.target.checked });
+    runSearch();
   });
   document.getElementById('setting-search-both').addEventListener('change', (e) => {
     settings.set({ searchBoth: e.target.checked });
@@ -834,64 +874,150 @@
   });
 
   // --- nav wiring ---
+  function goTo(view) {
+    location.hash = view === 'search' ? searchHash(searchInput.value.trim()) : `#/${view}`;
+  }
   document.querySelectorAll('.nav-btn').forEach((b) => {
-    b.addEventListener('click', () => { location.hash = `#/${b.dataset.view}`; });
+    b.addEventListener('click', () => goTo(b.dataset.view));
   });
 
   // --- back button wiring (static elements in index.html, not re-rendered
   // per view, so a single listener at init covers both #view-entry and
   // #view-kanji's back buttons for the app's lifetime) ---
   document.querySelectorAll('[data-back]').forEach((b) => {
-    b.addEventListener('click', () => { history.back(); });
+    b.addEventListener('click', () => {
+      if (depth > 0) history.back();
+      else goTo('search'); // opened from a link: there is nothing of ours to go back to
+    });
   });
 
   // --- install prompt ---
   let deferredInstallPrompt = null;
+  const installButton = document.getElementById('btn-install');
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
-    const btn = document.getElementById('btn-install');
-    btn.classList.remove('hidden');
-    btn.addEventListener('click', async () => {
-      deferredInstallPrompt.prompt();
-      await deferredInstallPrompt.userChoice;
-      deferredInstallPrompt = null;
-      btn.classList.add('hidden');
-    }, { once: true });
+    document.getElementById('settings-install-row').classList.remove('hidden');
+  });
+  installButton.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    document.getElementById('settings-install-row').classList.add('hidden');
   });
 
-  // --- service worker ---
-  // `updateViaCache: 'none'` stops the browser from ever satisfying sw.js
-  // (or anything it imports) from its plain HTTP cache -- without it, a
-  // dev server like `python3 -m http.server` sends no explicit Cache-Control
-  // header, so the browser's heuristic caching can serve a stale sw.js on
-  // reload and never notice CACHE_VERSION changed, even after several
-  // reloads. The explicit reg.update() call forces an immediate byte-level
-  // check on every load rather than waiting on the browser's own timer.
-  if ('serviceWorker' in navigator) {
-    // A returning visitor's tab keeps running whatever JS it already loaded
-    // even after a new service worker activates mid-session (stale-while-
-    // revalidate only updates the cache for the *next* load) -- reload once
-    // so a deployed fix takes effect without the user having to know to
-    // hard-refresh. Guarded on `hadController` so this doesn't fire (and
-    // reload) a brand-new install, which has no prior controller to replace.
+  // --- service worker & updates ---
+
+  // sw.js skips waiting and claims clients, so a new release found on page
+  // load takes over while this page still runs the old files. Reloading is
+  // then the whole update. Do it right away if nobody has touched the page
+  // yet; otherwise leave it to the user (the button below, or their next
+  // visit) rather than reloading under their fingers.
+  let staleBehindWorker = false;
+  let touched = false;
+  let reloadWhenReady = false;
+
+  // The dictionary data on the server is newer than this page (StaleDataError
+  // in js/data-loader.js), so nothing more can be looked up until it reloads.
+  function updateNow() {
+    if (staleBehindWorker) { location.reload(); return; }
+    reloadWhenReady = true;
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistration().then((reg) => reg && reg.update()).catch(() => {});
+    }
+  }
+  for (const type of ['pointerdown', 'keydown', 'input', 'wheel', 'scroll']) {
+    window.addEventListener(type, () => { touched = true; }, { capture: true, once: true });
+  }
+
+  // Manual "check for updates": ask the browser to re-fetch sw.js (its
+  // CACHE_VERSION changes every release), wait for the new worker to take
+  // over, then reload so the page runs the new files.
+  function initUpdates() {
+    const button = document.getElementById('btn-update');
+    const hint = document.getElementById('settings-update-hint');
+    if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) {
+      document.getElementById('settings-update-row').classList.add('hidden');
+      return;
+    }
+    const say = (text) => { hint.textContent = text; hint.classList.remove('hidden'); };
+    const updating = () => button.disabled;
+    let reloading = false;
+    const reload = () => { if (!reloading) { reloading = true; location.reload(); } };
+    const finish = () => { say('更新しました — Updated, reloading…'); setTimeout(reload, 400); };
+    const fail = () => { say('更新できませんでした。もう一度お試しください — Update failed, try again'); button.disabled = false; };
+
+    // Without a previous controller this is the first install: the page that
+    // triggered it is already current.
     const hadController = !!navigator.serviceWorker.controller;
-    let refreshed = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshed || !hadController) return;
-      refreshed = true;
-      window.location.reload();
+      if (!hadController) return;
+      staleBehindWorker = true;
+      if (updating()) return; // the click handler below takes it from here
+      if (!touched || reloadWhenReady) { reload(); return; }
+      say('新しいバージョンがあります — A new version is ready');
+      toast('新しいバージョンがあります（設定 → 更新） New version ready: see Settings');
     });
+
+    // `updateViaCache: 'none'` keeps the browser's HTTP cache out of update
+    // checks, for sw.js as well as the data-version.js it imports.
     window.addEventListener('load', async () => {
       try {
         const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
         reg.update().catch(() => {});
       } catch (e) { /* ignore */ }
     });
+
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      say('確認中… — Checking…');
+      try {
+        if (staleBehindWorker) { finish(); return; }
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (!reg) { reload(); return; }
+        await reg.update();
+        const worker = reg.installing || reg.waiting;
+        if (!worker) {
+          // The update may have activated while reg.update() was in flight.
+          if (staleBehindWorker) { finish(); return; }
+          say('最新バージョンです — Already up to date');
+          button.disabled = false;
+          return;
+        }
+        say('更新中… — Updating…');
+        const giveUp = setTimeout(fail, 30000); // a stalled download
+        const check = () => {
+          if (worker.state === 'activated') { clearTimeout(giveUp); finish(); }
+          else if (worker.state === 'redundant') { clearTimeout(giveUp); fail(); }
+        };
+        worker.addEventListener('statechange', check);
+        check();
+      } catch (e) {
+        say('更新を確認できませんでした (オフライン?) — Could not check (offline?)');
+        button.disabled = false;
+      }
+    });
+  }
+
+  // CHANGELOG.md is the single source of truth for the version: show its
+  // newest `## [YYYY-MM-DD.N]` (or older-style) heading. The number in
+  // index.html is the fallback when it can't be fetched.
+  async function loadAppVersion() {
+    try {
+      const res = await fetch('CHANGELOG.md');
+      if (!res.ok) return;
+      const match = (await res.text()).match(/^##\s*\[(\d{4}-\d{2}-\d{2}(?:\.\d+)?|\d+\.\d+\.\d+)\]/m);
+      if (match) document.getElementById('about-version').textContent = `v${match[1]}`;
+    } catch (e) { /* keep the fallback */ }
   }
 
   // --- init ---
   applyTheme();
   KanaConvert.load().catch(() => {});
+  initUpdates();
+  loadAppVersion();
   route();
+  // With a mouse/keyboard, be ready to type; on touch it would pop up the keyboard.
+  if (parseHash().view === 'search' && window.matchMedia('(hover: hover) and (pointer: fine)').matches) searchInput.focus();
 })();
