@@ -217,7 +217,10 @@ html, body {
 .k-char { cursor: pointer; border-bottom: 1px dotted var(--accent); border-radius: 2px; }
 .k-char:hover { color: var(--accent); }
 .k-char:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.entry-alt-forms { font-size: 0.85rem; color: var(--fg-muted); }
+.entry-other-forms { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.5rem; margin-top: 0.4rem; font-size: 0.95rem; color: var(--fg-muted); }
+.entry-other-forms .kanji-form { white-space: nowrap; }
+.entry-other-forms .kanji-form:not(:last-child)::after { content: "/"; margin-left: 0.5rem; }
+.entry-other-label { font-size: 0.7rem; }
 .entry-readings { font-size: 1rem; color: var(--fg-muted); margin-top: 0.2rem; }
 
 .entry-actions { display: flex; gap: 0.4rem; flex-shrink: 0; }

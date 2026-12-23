@@ -319,9 +319,10 @@
     const { kanji: primaryKanji, reading: primaryReading, gloss } = Search.previewOf(found);
     viewHistory.record({ kind: 'word', seq, shard, kanji: primaryKanji, reading: primaryReading, gloss });
 
-    const kanjiHtml = kanjiForms.length
-      ? kanjiForms.map((k, i) => `<span class="kanji-form" data-char-group="${i === 0 ? 'primary' : 'alt'}">${[...k.t].map((c) => isKanjiChar(c) ? `<span class="k-char" data-char="${escapeHtml(c)}" role="button" tabindex="0" aria-label="${escapeHtml(c)} kanji detail">${escapeHtml(c)}</span>` : escapeHtml(c)).join('')}</span>`).join('<span class="entry-alt-forms">, </span>')
-      : '';
+    const kanjiFormHtml = (text) => `<span class="kanji-form">${[...text].map((c) => (isKanjiChar(c)
+      ? `<span class="k-char" data-char="${escapeHtml(c)}" role="button" tabindex="0" aria-label="${escapeHtml(c)} kanji detail">${escapeHtml(c)}</span>`
+      : escapeHtml(c))).join('')}</span>`;
+    const [mainForm, ...otherForms] = kanjiForms.map((k) => kanjiFormHtml(k.t));
     const readingsHtml = readingForms.map((r) => escapeHtml(r.t)).join('、');
 
     const sensesHtml = entry.s.map((s) => `
@@ -337,8 +338,9 @@
     container.innerHTML = `
       <div class="entry-header">
         <div>
-          <div class="entry-headwords">${kanjiHtml || `<span class="kanji-form">${escapeHtml(primaryReading)}</span>`}</div>
-          ${kanjiForms.length ? `<div class="entry-readings">${readingsHtml}</div>` : ''}
+          <div class="entry-headwords">${mainForm || `<span class="kanji-form">${escapeHtml(primaryReading)}</span>`}</div>
+          ${mainForm ? `<div class="entry-readings">${readingsHtml}</div>` : ''}
+          ${otherForms.length ? `<div class="entry-other-forms"><span class="entry-other-label">他の表記 Other forms</span>${otherForms.join('')}</div>` : ''}
         </div>
         <div class="entry-actions">
           <button type="button" id="btn-star" class="${saved ? 'active' : ''}" aria-label="Save to notepad">${saved ? '&#9733;' : '&#9734;'}</button>
