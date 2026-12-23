@@ -14,9 +14,12 @@ app is built fresh from openly-licensed dictionary sources — see
 
 ## Features
 
-- **Search** — kana, kanji, or English, switchable via a mode toggle. In
-  Japanese mode, romaji is converted to hiragana as you type (`taberu` →
-  `たべる`), using conversion tables ported from JED's own bundled data.
+- **Search** — kana, kanji, romaji, or English in one box, detected from what
+  you type. Romaji is converted to hiragana (`taberu` → `たべる`) using
+  conversion tables ported from JED's own bundled data, and finds katakana
+  words too (`koohii` → コーヒー). English takes several words (`look for`).
+  **Inflected forms** lead to their dictionary form (`食べました`,
+  `tabemashita` → 食べる), and small typos are tolerated.
 - **Entry detail** — all kanji/reading forms, every sense with its
   part-of-speech, copy-to-clipboard buttons (kanji/reading/meaning, a
   feature JED's own changelog specifically added), and a **notepad star with
@@ -34,7 +37,8 @@ app is built fresh from openly-licensed dictionary sources — see
 - **Notepad & history** — saved entries with tags, and a recently-viewed
   list — both `localStorage`-based, matching JED's own "Notepad" and
   "history" features.
-- Installable PWA, offline-capable, light/dark theme.
+- Installable PWA, light/dark theme; anything looked up once stays available
+  offline. **Check for updates** in Settings installs the latest release.
 
 ## Run locally
 
@@ -61,6 +65,13 @@ RADKFILE, and KanjiVG by the scripts in `tools/` — see `tools/README.md` for
 regeneration commands and `CREDITS.md` for licensing. Two small tables
 (`data/radicals.json`'s metadata, `data/kana-romaji.json`) were ported from
 the original JED Android APK's own bundled lookup tables.
+
+## Releases
+
+Describe your change under `## [Unreleased]` in `CHANGELOG.md`. On every push
+to `main`, `.github/workflows/deploy-pages.yml` stamps the next version
+(`YYYY-MM-DD.N`, `.1` = first release that day) and deploys. This needs the
+repository's Settings → Pages → Source to be **GitHub Actions**.
 
 ## Scope
 

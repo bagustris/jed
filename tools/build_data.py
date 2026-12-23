@@ -11,59 +11,15 @@ Regenerate after a jmdict-simplified/KanjiVG update by re-running both.
 import glob
 import json
 import os
-import re
 import sys
 
-from _common import find_one
+from _common import DATA, char_bucket, dump, find_one, stamp_data_version, write_buckets
+from _words import write_words
 
 SCRATCH = sys.argv[1] if len(sys.argv) > 1 else "/tmp/jed-build"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "data")
 
 APK_KANA = "/tmp/jed/extracted/com/umibouzu/japanese/kana"
 APK_RADICALS = "/tmp/jed/extracted/com/umibouzu/japanese/radicals/radicals.dat"
-
-
-# ---------------------------------------------------------------- buckets --
-
-KATA_TO_HIRA = {chr(cp): chr(cp - 0x60) for cp in range(0x30A1, 0x30FA)}
-SMALL_TO_BASE = {
-    "ぁ": "あ", "ぃ": "い", "ぅ": "う", "ぇ": "え", "ぉ": "お",
-    "っ": "つ", "ゃ": "や", "ゅ": "ゆ", "ょ": "よ", "ゎ": "わ",
-}
-
-
-def kana_bucket(ch):
-    """Same rule the frontend must replicate: katakana->hiragana, small->base,
-    anything outside the hiragana block (incl. the lone prolonged-sound mark
-    and archaic wi/we) falls into a shared catch-all shard."""
-    if ch in KATA_TO_HIRA:
-        ch = KATA_TO_HIRA[ch]
-    if ch in SMALL_TO_BASE:
-        ch = SMALL_TO_BASE[ch]
-    if "ぁ" <= ch <= "ん":
-        return ch
-    return "_other"
-
-
-def kanji_index_bucket(ch):
-    """charCodeAt(0) % 64 -- the frontend computes the identical bucket id
-    from the typed character, no lookup table needed."""
-    return format(ord(ch) % 64, "02x")
-
-
-def english_bucket(token):
-    c = token[0]
-    return c if "a" <= c <= "z" else "_other"
-
-
-TOKEN_RE = re.compile(r"[a-zA-Z][a-zA-Z'-]*")
-
-
-def gloss_tokens(text):
-    # strip parenthetical asides ("(hon.)" etc.) before tokenizing
-    text = re.sub(r"\([^)]*\)", " ", text)
-    return {m.group(0).lower() for m in TOKEN_RE.finditer(text) if len(m.group(0)) > 1}
 
 
 # ------------------------------------------------------------- word data --
@@ -73,17 +29,8 @@ def build_words():
     with open(path, encoding="utf-8") as f:
         words = json.load(f)["words"]
 
-    shards = {}          # bucket -> {seq: entry}
-    kanji_index = {}      # bucket -> {kanji_text: {seq, shard}}
-    english_index = {}    # bucket -> {token: [{seq,shard,k,r}, ...]}
-
+    entries = []
     for w in words:
-        seq = w["id"]
-        kana_forms = w.get("kana") or []
-        kanji_forms = w.get("kanji") or []
-        primary_reading = kana_forms[0]["text"]
-        shard = kana_bucket(primary_reading[0])
-
         senses = []
         for s in w.get("sense", []):
             gloss = [g["text"] for g in s.get("gloss", []) if g.get("lang") == "eng"]
@@ -98,70 +45,12 @@ def build_words():
         if not senses:
             continue
 
-        entry = {
-            "k": [{"t": k["text"], "c": k.get("common", False), "tg": k.get("tags", [])} for k in kanji_forms],
-            "r": [{"t": r["text"], "c": r.get("common", False), "tg": r.get("tags", [])} for r in kana_forms],
+        entries.append((w["id"], {
+            "k": [{"t": k["text"], "c": k.get("common", False), "tg": k.get("tags", [])} for k in w.get("kanji") or []],
+            "r": [{"t": r["text"], "c": r.get("common", False), "tg": r.get("tags", [])} for r in w["kana"]],
             "s": senses,
-        }
-        shards.setdefault(shard, {})[seq] = entry
-
-        preview_k = kanji_forms[0]["text"] if kanji_forms else None
-        preview_r = primary_reading
-        # Same "is this word common" test the frontend's scoreWordMatch()
-        # uses (js/search.js) -- lets rankEnglishIndexResults() rank a
-        # bucket's exact-token matches by commonality *before* truncating to
-        # its display cap, instead of truncating in arbitrary JMdict-id
-        # order first (which could drop a word's most common translation,
-        # e.g. "plan" -> 計画, in favor of far rarer entries).
-        preview_common = any(k.get("common") for k in kanji_forms) or any(r.get("common") for r in kana_forms)
-
-        for k in kanji_forms:
-            b = kanji_index_bucket(k["text"][0])
-            kanji_index.setdefault(b, {})[k["text"]] = {"seq": seq, "shard": shard}
-
-        seen_tokens = set()
-        for s in senses:
-            for g in s["gloss"]:
-                seen_tokens |= gloss_tokens(g)
-        for tok in seen_tokens:
-            b = english_bucket(tok)
-            bucket_map = english_index.setdefault(b, {})
-            bucket_map.setdefault(tok, []).append({
-                "seq": seq, "shard": shard, "k": preview_k, "r": preview_r, "c": preview_common,
-            })
-
-    os.makedirs(os.path.join(DATA, "words"), exist_ok=True)
-    os.makedirs(os.path.join(DATA, "index", "kanji"), exist_ok=True)
-    os.makedirs(os.path.join(DATA, "index", "english"), exist_ok=True)
-
-    sizes = []
-    for shard, entries in shards.items():
-        p = os.path.join(DATA, "words", f"{shard}.json")
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(entries, f, ensure_ascii=False, separators=(",", ":"))
-        sizes.append((shard, len(entries), os.path.getsize(p)))
-
-    for bucket, m in kanji_index.items():
-        p = os.path.join(DATA, "index", "kanji", f"{bucket}.json")
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(m, f, ensure_ascii=False, separators=(",", ":"))
-
-    eng_sizes = []
-    for bucket, m in english_index.items():
-        p = os.path.join(DATA, "index", "english", f"{bucket}.json")
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(m, f, ensure_ascii=False, separators=(",", ":"))
-        eng_sizes.append((bucket, len(m), os.path.getsize(p)))
-
-    total_word_bytes = sum(s[2] for s in sizes)
-    total_eng_bytes = sum(s[2] for s in eng_sizes)
-    print(f"words: {len(shards)} shards, {sum(s[1] for s in sizes)} entries, "
-          f"{total_word_bytes/1e6:.1f} MB total, largest shard "
-          f"{max(sizes, key=lambda s: s[2])}")
-    print(f"kanji-index: {len(kanji_index)} buckets")
-    print(f"english-index: {len(english_index)} buckets, "
-          f"{sum(s[1] for s in eng_sizes)} tokens, {total_eng_bytes/1e6:.1f} MB total, "
-          f"largest bucket {max(eng_sizes, key=lambda s: s[2])}")
+        }))
+    write_words(entries)
 
 
 # ------------------------------------------------------------ kanji data --
@@ -212,11 +101,9 @@ def build_kanji():
             "jouyo": jouyo,
         }
 
-    p = os.path.join(DATA, "kanji.json")
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"kanji.json: {len(out)} kanji, {os.path.getsize(p)/1e6:.1f} MB, "
-          f"{len(jouyo_chars)} jouyo (grade counts: {sorted(grade_counts.items(), key=lambda x: (x[0] is None, x[0]))})")
+    write_buckets("kanji", out, char_bucket)
+    print(f"kanji: {len(out)} kanji, {len(jouyo_chars)} jouyo "
+          f"(grade counts: {sorted(grade_counts.items(), key=lambda x: (x[0] is None, x[0]))})")
     return jouyo_chars
 
 
@@ -275,11 +162,14 @@ def build_radicals():
             kanji_list = []
         out.append({**e, "kanji": kanji_list})
 
-    p = os.path.join(DATA, "radicals.json")
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"radicals.json: {len(out)} entries, {unmatched} unmatched against RADKFILE, "
-          f"{os.path.getsize(p)/1e6:.2f} MB")
+    # KRADFILE's stand-in for the 𠂉 at the top of 気/毎/年, missing from the
+    # APK's table: without it that chip on a kanji page leads nowhere.
+    if not any(e["char"] == "乞" for e in out):
+        out.append({"number": 0, "char": "乞", "variant": None, "strokes": 2,
+                    "name": "𠂉 component", "readings": [], "kanji": radk["乞"]["kanji"]})
+
+    size = dump(os.path.join(DATA, "radicals.json"), out)
+    print(f"radicals.json: {len(out)} entries, {unmatched} unmatched against RADKFILE, {size/1e6:.2f} MB")
 
 
 # ------------------------------------------------------------- kana data --
@@ -377,3 +267,4 @@ if __name__ == "__main__":
     build_radicals()
     build_kana()
     build_kanjivg(jouyo)
+    stamp_data_version()

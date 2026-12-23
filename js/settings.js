@@ -18,19 +18,25 @@
 
   function create(storage) {
     storage = storage || defaultStorage;
+    let unsaved = {}; // changes that storage refused, kept for this session
 
     function get() {
       try {
         const raw = storage.getItem(KEY);
-        return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : { ...DEFAULTS };
+        return { ...DEFAULTS, ...(raw ? JSON.parse(raw) : {}), ...unsaved };
       } catch (e) {
-        return { ...DEFAULTS };
+        return { ...DEFAULTS, ...unsaved };
       }
     }
 
     function set(patch) {
       const next = { ...get(), ...patch };
-      storage.setItem(KEY, JSON.stringify(next));
+      try {
+        storage.setItem(KEY, JSON.stringify(next));
+        unsaved = {};
+      } catch (e) {
+        unsaved = { ...unsaved, ...patch };
+      }
       return next;
     }
 

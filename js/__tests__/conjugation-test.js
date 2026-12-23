@@ -66,12 +66,28 @@ function eq(desc, got, expected) {
   eq('v5r masu', get(f, 'masu').kana, 'わかります');
 }
 
-// v5r-i irregular honorific: くださる (masu-stem/imperative use い not り)
+// v5aru irregular honorific: くださる (masu-stem/imperative use い not り)
 {
-  const f = conjugate('くださる', 'くださる', ['v5r-i', 'vt']);
-  eq('v5r-i masu (irregular い)', get(f, 'masu').kana, 'くださいます');
-  eq('v5r-i imperative (irregular い)', get(f, 'imperative').kana, 'ください');
-  eq('v5r-i ta (regular godan-ru)', get(f, 'ta').kana, 'くださった');
+  const f = conjugate('くださる', 'くださる', ['v5aru', 'vt']);
+  eq('v5aru masu (irregular い)', get(f, 'masu').kana, 'くださいます');
+  eq('v5aru imperative (irregular い)', get(f, 'imperative').kana, 'ください');
+  eq('v5aru ta (regular godan-ru)', get(f, 'ta').kana, 'くださった');
+}
+
+// v5r-i: ある (and 〜がある expressions)
+{
+  const f = conjugate('ある', '有る', ['v5r-i', 'vi']);
+  eq('v5r-i masu is regular', get(f, 'masu').kana, 'あります');
+  eq('v5r-i nai is ない itself', get(f, 'nai').kana, 'ない');
+  eq('v5r-i nai kanji column', get(f, 'nai').kanji, 'ない');
+  eq('v5r-i has no potential', get(f, 'potential'), undefined);
+  eq('v5r-i compound', get(conjugate('にんきがある', '人気がある', ['v5r-i']), 'nakatta').kanji, '人気がなかった');
+}
+
+// v1-s / v5u-s: one irregular form each
+{
+  eq('v1-s imperative', get(conjugate('くれる', null, ['v1-s']), 'imperative').kana, 'くれ');
+  eq('v5u-s te', get(conjugate('とう', '問う', ['v5u-s']), 'te').kanji, '問うて');
 }
 
 // vk kuru: 来る/くる
@@ -98,6 +114,19 @@ function eq(desc, got, expected) {
   eq('vs compound nai', get(f, 'nai').kana, 'べんきょうしない');
   eq('vs compound kanji nai', get(f, 'nai').kanji, '勉強しない');
   eq('vs compound potential', get(f, 'potential').kana, 'べんきょうできる');
+  // JMdict's own headword is the bare noun
+  const noun = conjugate('べんきょう', '勉強', ['n', 'vs', 'vt']);
+  eq('vs noun gets する appended', get(noun, 'ta').kanji, '勉強した');
+  eq('vs noun dict form', get(noun, 'dict').kana, 'べんきょうする');
+  eq('為る does not leak into its forms', get(conjugate('する', '為る', ['vs-i']), 'ta').kanji, 'した');
+}
+
+// vs-s: 愛する follows the godan す pattern where 接する doesn't
+{
+  const ai = conjugate('あいする', '愛する', ['vs-s']);
+  eq('vs-s nai', get(ai, 'nai').kanji, '愛さない');
+  eq('vs-s potential', get(ai, 'potential').kanji, '愛せる');
+  eq('vs-s nai after っ', get(conjugate('せっする', '接する', ['vs-s']), 'nai').kana, 'せっしない');
 }
 
 // adj-i: 高い/たかい
@@ -115,6 +144,9 @@ function eq(desc, got, expected) {
   eq('adj-ix dict stays いい', get(f, 'dict').kana, 'いい');
   eq('adj-ix negative uses よ-stem', get(f, 'kunai').kana, 'よくない');
   eq('adj-ix past uses よ-stem', get(f, 'katta').kana, 'よかった');
+  const cool = conjugate('かっこいい', '格好いい', ['adj-ix']);
+  eq('adj-ix compound keeps its first part', get(cool, 'kunai').kana, 'かっこよくない');
+  eq('adj-ix compound kanji', get(cool, 'kunai').kanji, '格好よくない');
 }
 
 // adj-na: 静か/しずか

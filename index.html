@@ -31,7 +31,7 @@
     <div class="search-bar">
       <div class="search-input-wrap">
         <input id="search-input" type="text" inputmode="latin" autocomplete="off" autocapitalize="off" spellcheck="false"
-               placeholder="taberu or 食べる">
+               placeholder="taberu, 食べました, to eat">
         <div id="search-preview" class="search-preview" aria-live="polite"></div>
       </div>
     </div>
@@ -122,14 +122,20 @@
       </div>
     </div>
 
-    <div class="settings-row settings-row-column">
+    <div class="settings-row settings-row-column hidden" id="settings-install-row">
       <span class="settings-row-label">アプリとしてインストール<span>Install on PC &amp; smartphone</span></span>
-      <button id="btn-install" type="button" class="settings-install-btn hidden">インストール<span>Install</span></button>
+      <button id="btn-install" type="button" class="settings-install-btn">インストール<span>Install</span></button>
+    </div>
+
+    <div class="settings-row settings-row-column" id="settings-update-row">
+      <span class="settings-row-label">アプリを更新<span>Get the latest version</span></span>
+      <button id="btn-update" type="button" class="settings-install-btn">アップデートを確認<span>Check for updates</span></button>
+      <p id="settings-update-hint" class="settings-install-hint hidden" role="status" aria-live="polite"></p>
     </div>
 
     <div class="settings-row settings-row-column settings-about">
       <span class="settings-row-label">このアプリについて<span>About</span></span>
-      <p class="about-app">JED &mdash; Japanese-English Dictionary <span class="about-version">v1.1.2</span></p>
+      <p class="about-app">JED &mdash; Japanese-English Dictionary <span class="about-version" id="about-version">v2026.12.14</span></p>
       <p class="about-note">データはJMdict/KANJIDIC2/KRADFILE/RADKFILE/KanjiVG/Tatoebaより。<span>Dictionary data from JMdict/KANJIDIC2/KRADFILE/RADKFILE/KanjiVG/Tatoeba &mdash; see CREDITS.md.</span></p>
       <a class="about-link" href="https://github.com/bagustris/jed" target="_blank" rel="noopener noreferrer">貢献・問題報告<span>Contribute / report an issue on GitHub</span></a>
     </div>
@@ -138,9 +144,11 @@
 
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+<script src="js/data-version.js"></script>
 <script src="js/kana-convert.js"></script>
 <script src="js/data-loader.js"></script>
 <script src="js/conjugation.js"></script>
+<script src="js/deinflect.js"></script>
 <script src="js/search.js"></script>
 <script src="js/radicals.js"></script>
 <script src="js/notepad.js"></script>

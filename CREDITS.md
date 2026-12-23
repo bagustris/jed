@@ -22,7 +22,7 @@ meanings, JLPT level) — EDRDG, <http://www.edrdg.org/wiki/index.php/KANJIDIC_P
 radical-to-kanji grouping used by the radical picker) — EDRDG, originally
 compiled by Jim Rose at Kanji Cafe (`KRADFILE2`), now maintained by EDRDG.
 
-**JMdict with examples / Tanaka Corpus** (`data/kanji-sentences.json`,
+**JMdict with examples / Tanaka Corpus** (`data/sentences/kanji/`,
 common example sentences shown on the kanji detail page) — built from
 `JMdict_e_examp.xml`, an EDRDG file combining JMdict with example sentence
 pairs originally from the Tanaka Corpus maintained at
@@ -33,7 +33,7 @@ and keeping up to 5 (preferring sentences linked to a JMdict entry flagged
 "common", then shorter sentences) — see `tools/build_sentences.py`.
 Coverage is necessarily partial (a curated ~32k-sentence corpus, not
 exhaustive): about 96% of jōyō kanji have at least one example, versus
-about a quarter of all ~10,400 kanji in `data/kanji.json`.
+about a quarter of all ~10,400 kanji in `data/kanji/`.
 
 Each sentence's toggleable furigana (reading annotations) comes from the
 same corpus in its original indexed form — EDRDG's `examples.utf`, which
@@ -41,7 +41,7 @@ tags each sentence's words with their reading — rather than the JSON
 conversion above, which doesn't carry that per-word breakdown. See
 `tools/build_furigana.py`.
 
-**Tatoeba** (`data/word-sentences.json`, example sentences shown on the word
+**Tatoeba** (`data/sentences/word/`, example sentences shown on the word
 entry page below the conjugation table) — sentence/translation pairs from
 <https://tatoeba.org/>, downloaded directly from their
 [exports](https://downloads.tatoeba.org/exports/), used under

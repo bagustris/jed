@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Build data/kanji-sentences.json: a handful of common example sentences
+"""Build data/sentences/kanji/: a handful of common example sentences
 per kanji, for the kanji detail page.
 
 Source: jmdict-simplified's jmdict-examples-eng release, which is the same
 JMdict word list as jmdict-eng but with each applicable sense carrying an
 `examples` array (Japanese/English sentence pairs, originally the Tanaka
 Corpus / tatoeba.org, distributed by EDRDG as JMdict_e_examp.xml -- see
-../CREDITS.md). Requires data/kanji.json to already exist (run build_data.py
-first) -- this script only adds the sentences file, it doesn't touch the
+../CREDITS.md). Requires data/kanji/ to already exist (run build_data.py
+first) -- this script only adds the sentence files, it doesn't touch the
 rest of data/.
 
 Usage:
@@ -27,14 +27,11 @@ dump) and truncated to TARGET_PER_KANJI.
 """
 import collections
 import json
-import os
 import sys
 
-from _common import find_one
+from _common import char_bucket, find_one, read_buckets, stamp_data_version, write_buckets
 
 SCRATCH = sys.argv[1] if len(sys.argv) > 1 else "/tmp/jed-build"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "data")
 
 TARGET_PER_KANJI = 5
 
@@ -44,11 +41,7 @@ def main():
     with open(examples_path, encoding="utf-8") as f:
         words = json.load(f)["words"]
 
-    kanji_path = os.path.join(DATA, "kanji.json")
-    if not os.path.exists(kanji_path):
-        raise SystemExit(f"missing {kanji_path} -- run build_data.py first")
-    with open(kanji_path, encoding="utf-8") as f:
-        kanji_data = json.load(f)
+    kanji_data = read_buckets("kanji")
     kanji_chars = set(kanji_data.keys())
     jouyo_chars = {c for c, v in kanji_data.items() if v.get("jouyo")}
 
@@ -76,20 +69,17 @@ def main():
         cands.sort(key=lambda t: (not t[3], t[2]))  # common-linked first, then shorter first
         out[c] = [{"jp": jp, "en": en} for jp, en, _, _ in cands[:TARGET_PER_KANJI]]
 
-    out_path = os.path.join(DATA, "kanji-sentences.json")
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
-
-    size = os.path.getsize(out_path)
+    write_buckets("sentences/kanji", out, char_bucket)
     jouyo_covered = sum(1 for c in jouyo_chars if c in out)
     jouyo_full = sum(1 for c in jouyo_chars if len(out.get(c, [])) >= TARGET_PER_KANJI)
     all_full = sum(1 for v in out.values() if len(v) >= TARGET_PER_KANJI)
     print(f"scanned {total_pairs} (jp,en) example pairs")
-    print(f"kanji-sentences.json: {len(out)} kanji, {size/1e6:.2f} MB")
+    print(f"sentences/kanji: {len(out)} kanji")
     print(f"jouyo: {jouyo_covered}/{len(jouyo_chars)} have >=1 sentence, "
           f"{jouyo_full}/{len(jouyo_chars)} have the full {TARGET_PER_KANJI}")
     print(f"all kanji: {len(out)}/{len(kanji_chars)} have >=1 sentence, "
           f"{all_full}/{len(kanji_chars)} have the full {TARGET_PER_KANJI}")
+    stamp_data_version()
 
 
 if __name__ == "__main__":

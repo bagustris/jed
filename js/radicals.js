@@ -43,5 +43,14 @@
     return [...result].sort();
   }
 
-  return { groupByStroke, byChar, intersectKanji };
+  // Radicals that share at least one kanji with the current selection, i.e.
+  // can be added to it without ending up with nothing.
+  function combinable(radicals, selectedChars) {
+    const usable = radicals.filter((r) => r.kanji.length);
+    if (!selectedChars.length) return new Set(usable.map((r) => r.char));
+    const matches = new Set(intersectKanji(radicals, selectedChars));
+    return new Set(usable.filter((r) => r.kanji.some((k) => matches.has(k))).map((r) => r.char));
+  }
+
+  return { groupByStroke, byChar, intersectKanji, combinable };
 });

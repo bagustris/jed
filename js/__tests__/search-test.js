@@ -1,178 +1,166 @@
-const assert = require('assert');
+// Runs the real search over the real data/, with fetch() reading from disk.
 const fs = require('fs');
 const path = require('path');
-const {
-  containsKanji, rankWordShardResults, rankKanjiIndexResults, rankEnglishIndexResults,
-  isExactReadingMatch, mergeResults, rankMergedResults,
-  levenshtein, fuzzyPrefixDistance, rankWordShardResultsFuzzy,
-} = require('../search.js');
-const { buildTable, toHiragana } = require('../kana-convert.js');
 
 const ROOT = path.join(__dirname, '../..');
-const readJSON = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
+let requested = [];
+let offline = false;
+global.fetch = async (url) => {
+  requested.push(url);
+  if (offline) throw new TypeError('offline');
+  const file = path.join(ROOT, url);
+  if (!fs.existsSync(file)) return { ok: false, status: 404 };
+  return { ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(file, 'utf8')) };
+};
+const { search, parseQuery, fuzzyPrefixDistance } = require('../search.js');
+const DataStore = require('../data-loader.js');
+const KanaConvert = require('../kana-convert.js');
 
 let pass = 0, fail = 0;
 function ok(desc, cond) {
   if (cond) pass++;
   else { fail++; console.error(`FAIL: ${desc}`); }
 }
+const run = async (q, opts) => (await search(q, { romaji: true, english: true, ...opts })).results;
+const show = (r) => r.kanji || r.reading;
 
-ok('containsKanji true for 食べる', containsKanji('食べる'));
-ok('containsKanji false for たべる', !containsKanji('たべる'));
-ok('containsKanji true for 々 iteration mark', containsKanji('人々'));
-ok('containsKanji true for supplementary-plane kanji 𠮟る', containsKanji('𠮟る'));
+async function main() {
+  const table = await KanaConvert.load();
 
-// 𠮟る (U+20B9F, a real jouyo-revision-2010 headword in data/words/し.json)
-// must resolve to the same kanji-index bucket Python computes from the full
-// codepoint -- a UTF-16-code-unit-based first-character extraction (e.g.
-// plain `str[0]`) would grab only the lone high surrogate and land in the
-// wrong bucket, making this word unfindable by kanji search.
-{
-  const { kanjiIndexBucket } = require('../data-loader.js');
-  const astralKanji = [...'𠮟る'][0];
-  ok('first char of 𠮟る is the full astral codepoint, not a lone surrogate', astralKanji.length === 2);
-  const bucket = kanjiIndexBucket(astralKanji);
-  ok('𠮟 kanji-index bucket is 1f (matches tools/build_data.py)', bucket === '1f');
-  const idx = readJSON(`data/index/kanji/${bucket}.json`);
-  ok('𠮟る is present in its predicted bucket', Object.prototype.hasOwnProperty.call(idx, '𠮟る'));
-}
-
-// word shard ranking: たべる shard should surface 食べる as a top (common) exact-prefix match
-{
-  const shard = readJSON('data/words/た.json');
-  const results = rankWordShardResults(shard, 'たべる', 10);
-  ok('finds at least one result for たべる', results.length > 0);
-  const top = results[0].entry;
-  ok('top result is common', top.r.some((r) => r.c) || top.k.some((k) => k.c));
-  ok('たべもの/たべる family present somewhere in results', results.some((r) => r.entry.r.some((rd) => rd.t.startsWith('たべ'))));
-}
-
-// kanji index ranking: bucket for 食, exact match should rank first
-{
-  const bucket = require('../data-loader.js').kanjiIndexBucket('食');
-  const idx = readJSON(`data/index/kanji/${bucket}.json`);
-  const results = rankKanjiIndexResults(idx, '食', 20);
-  ok('finds matches for 食 prefix', results.length > 0);
-  ok('exact single-char 食 headword ranks first if present', !idx['食'] || results[0].headword === '食');
-}
-
-// english index ranking: exact "eat" should rank before longer prefix matches like "eating"
-{
-  const idx = readJSON('data/index/english/e.json');
-  const results = rankEnglishIndexResults(idx, 'eat', 30);
-  ok('finds results for eat', results.length > 0);
-  ok('exact matches come first', results[0].exact === true);
-  const firstNonExactIdx = results.findIndex((r) => !r.exact);
-  if (firstNonExactIdx >= 0) {
-    ok('no exact match appears after a non-exact one', results.slice(firstNonExactIdx).every((r) => !r.exact));
-  }
-}
-
-// english index ranking: "plan" has 260+ exact-token matches, far more than
-// a typical display cap -- without ranking by commonality first, truncating
-// in raw JMdict-id order drops 計画 (the common, obvious translation) in
-// favor of much rarer entries that merely happen to come first.
-{
-  const idx = readJSON('data/index/english/p.json');
-  const results = rankEnglishIndexResults(idx, 'plan', 40);
-  ok('common translation 計画/けいかく for "plan" survives truncation to the cap',
-    results.some((r) => r.r === 'けいかく' && r.k === '計画'));
-}
-
-// isExactReadingMatch: exact conversion (e.g. romaji "taberu" -> たべる)
-// should short-circuit the English fallback; a bare prefix should not.
-{
-  const shard = readJSON('data/words/た.json');
-  const exactHits = rankWordShardResults(shard, 'たべる', 10).map((r) => ({ ...r, shard: 'た' }));
-  ok('exact query たべる is recognized as an exact reading match', isExactReadingMatch(exactHits, 'たべる'));
-  const prefixHits = rankWordShardResults(shard, 'たべ', 10).map((r) => ({ ...r, shard: 'た' }));
-  ok('prefix-only query たべ is not an exact reading match', !isExactReadingMatch(prefixHits, 'たべ'));
-  ok('empty hit list is never an exact match', !isExactReadingMatch([], 'たべる'));
-}
-
-// mergeResults: dedup by shard+seq, tracking which path(s) found each entry
-{
-  const jaHits = [
-    { seq: '1', shard: 'あ', entry: { k: [], r: [{ t: 'あい' }] } },
-    { seq: '2', shard: 'あ', entry: { k: [], r: [{ t: 'あお' }] } },
-  ];
-  const enHits = [
-    { seq: '2', shard: 'あ', k: 'あお', r: 'あお', exact: true }, // overlaps a JA hit
-    { seq: '3', shard: 'か', k: 'かく', r: 'かく', exact: false }, // EN-only
-  ];
-  const merged = mergeResults(jaHits, enHits);
-  ok('merge produces 3 distinct entries (2 JA + 1 EN-only, 1 overlap collapsed)', merged.length === 3);
-  const overlap = merged.find((r) => r.seq === '2' && r.shard === 'あ');
-  ok('overlapping entry keeps the JA entry payload', overlap.entry.r[0].t === 'あお');
-  ok('overlapping entry records both sources', overlap.sources.includes('ja') && overlap.sources.includes('en'));
-  const jaOnly = merged.find((r) => r.seq === '1');
-  ok('JA-only entry has sources: [ja]', jaOnly.sources.length === 1 && jaOnly.sources[0] === 'ja');
-  const enOnly = merged.find((r) => r.seq === '3');
-  ok('EN-only entry has sources: [en] and no entry yet', enOnly.sources.length === 1 && enOnly.sources[0] === 'en' && enOnly.entry === null);
-}
-
-// rankMergedResults: a common exact-reading match should outrank a rare
-// non-exact one regardless of which path(s) found them
-{
-  const results = [
-    { seq: '1', shard: 'あ', sources: ['en'], exact: false, entry: { r: [{ t: 'zzzzz', c: false }], k: [] } },
-    { seq: '2', shard: 'あ', sources: ['ja'], exact: false, entry: { r: [{ t: 'あい', c: true }], k: [] } },
-  ];
-  const ranked = rankMergedResults(results, 'あい');
-  ok('exact common JA match ranks above an unrelated rare EN-only hit', ranked[0].seq === '2');
-}
-
-// levenshtein / fuzzyPrefixDistance: basic sanity
-{
-  ok('levenshtein identical strings is 0', levenshtein('abc', 'abc', 2) === 0);
-  ok('levenshtein one substitution is 1', levenshtein('abc', 'abd', 2) === 1);
-  ok('levenshtein one insertion is 1', levenshtein('ab', 'abc', 2) === 1);
-  ok('levenshtein beyond maxDist reports something greater than maxDist', levenshtein('abc', 'xyz', 1) > 1);
-  ok('fuzzyPrefixDistance matches an exact prefix at distance 0', fuzzyPrefixDistance('がくせ', 'がくせい', 2) === 0);
-  ok('fuzzyPrefixDistance finds a single dropped-mora typo at distance 1', fuzzyPrefixDistance('がkせい', 'がくせい', 2) === 1);
-}
-
-// rankWordShardResultsFuzzy: typo-tolerant fallback against real shard data,
-// using the actual romaji->kana table so the query matches what doSearch()
-// would actually produce.
-{
-  const table = buildTable(readJSON('data/kana-romaji.json'));
-
-  // "gaksei" (missing the "u" in "gakusei") should still find 学生 (がくせい).
-  const q1 = toHiragana('gaksei', table);
-  const shard1 = readJSON(`data/words/${[...q1][0]}.json`);
-  ok('exact search for the broken conversion finds nothing', rankWordShardResults(shard1, q1, 10).length === 0);
-  const fuzzy1 = rankWordShardResultsFuzzy(shard1, q1, 10);
-  ok('fuzzy fallback for "gaksei" finds a がくせい reading', fuzzy1.some((r) => r.entry.r.some((rd) => rd.t.startsWith('がくせい'))));
-
-  // "shogakko" (missing both long-vowel "u"s in "shougakkou") should still
-  // find 小学校 (しょうがっこう).
-  const q2 = toHiragana('shogakko', table);
-  const shard2 = readJSON(`data/words/${[...q2][0]}.json`);
-  ok('exact search for the broken conversion finds nothing', rankWordShardResults(shard2, q2, 10).length === 0);
-  const fuzzy2 = rankWordShardResultsFuzzy(shard2, q2, 10);
-  ok('fuzzy fallback for "shogakko" finds a しょうがっこう reading', fuzzy2.some((r) => r.entry.r.some((rd) => rd.t.startsWith('しょうがっこう'))));
-}
-
-// searchJapanese (kanji-index branch): a word with multiple kanji forms
-// that all match the query prefix (食べるラー油 / 食べる辣油, seq 2847337,
-// both start with 食べる) must surface once, not once per matching
-// headword -- the kanji index has one row per headword, so without a
-// dedup guard the same entry is pushed twice.
-async function testKanjiSearchDedup() {
-  global.fetch = async (url) => {
-    const p = path.join(ROOT, url);
-    if (!fs.existsSync(p)) return { ok: false, status: 404 };
-    return { ok: true, json: async () => JSON.parse(fs.readFileSync(p, 'utf8')) };
+  // --- parseQuery ---
+  const parses = (raw, expected) => {
+    const got = parseQuery(raw, table);
+    ok(`parseQuery(${raw}) = ${JSON.stringify(got)}`, JSON.stringify(got) === JSON.stringify(expected));
   };
-  const { searchJapanese } = require('../search.js');
-  const hits = await searchJapanese('食べる', 40);
-  const seqs = hits.map((h) => h.seq);
-  ok('searchJapanese never returns the same seq twice for a multi-kanji-form word', new Set(seqs).size === seqs.length);
-  ok('食べるラー油 (seq 2847337) is still found despite dedup', seqs.includes('2847337'));
-}
+  parses('taberu', { english: 'taberu', kana: 'たべる', partial: false });
+  parses('tab', { english: 'tab', kana: 'た', partial: true });
+  parses('gaksei', { english: 'gaksei', kana: 'がkせい', broken: true });
+  ok('accents are ignored', parseQuery('Café', table).english === 'cafe');
+  parses('zzq', { english: 'zzq' });
+  parses('食べる', { headword: '食べる' });
+  parses('タベル', { kana: 'たべる' });
+  parses('たｂ', { kana: 'た' }); // mid-composition in an IME
+  parses('食b', { headword: '食' });
+  parses('Ｔシャツ', { headword: 'Tシャツ' });
+  parses('  ', {});
+  ok('romaji off: Latin letters are only English', !parseQuery('taberu', null).kana);
 
-testKanjiSearchDedup().then(() => {
+  // --- [query, expected first result] ---
+  for (const [q, first] of [
+    ['taberu', '食べる'], ['食べる', '食べる'], ['たべる', '食べる'], ['𠮟る', '叱る'],
+    ['terebi', 'テレビ'], ['koohii', '珈琲'], ['ko-hi-', '珈琲'], ['コーヒー', '珈琲'], ['sofa', 'ソファ'], // katakana words
+    ['tsuzuku', '続く'], ['shimbun', '新聞'], ['matcha', '抹茶'], // Hepburn spellings
+    ['tabemashita', '食べる'], ['食べました', '食べる'], ['食べたかった', '食べる'], ['行けなかった', '行く'], // inflected
+    ['勉強しています', '勉強'], ['きれいな', '綺麗'], ['来なかった', '来る'],
+    ['勉強する', '勉強'], ['結婚する', '結婚'], ['コピーする', 'コピー'], ['benkyousuru', '勉強'], // listed as nouns
+    ['water', '水'], ['eat', '食べる'], ['to eat', '食べる'], ['dog', '犬'], ['book', '本'], // English
+    ['ice cream', 'アイスクリーム'], ['washing machine', '洗濯機'], ['x-ray', 'レントゲン'], ['x ray', 'レントゲン'],
+    ['father in law', '義父'],
+    ['gaksei', '学生'], ['shogakko', '小学校'], // typos
+  ]) {
+    const results = await run(q);
+    ok(`${q}: first result is ${first}, got ${results.slice(0, 3).map(show)}`, results.length && show(results[0]) === first);
+  }
+
+  // --- [query, expected somewhere near the top] ---
+  for (const [q, wanted] of [
+    ['sun', '太陽'], ['sun', '寸'], ['hate', '憎む'], ['hate', '果て'], // both a romaji word and an English one
+    ['plan', '計画'], ['look for', '探す'], ['of course', '勿論'],
+    ['part time job', 'アルバイト'], ['part-time job', 'アルバイト'], ['look after', '世話を焼く'], ['constructor', 'コンストラクタ'],
+    ['した', '為る'], ['かって', '買う'], ['きた', '来る'], ['ice crea', 'アイスクリーム'],
+  ]) {
+    const results = await run(q);
+    ok(`${q}: finds ${wanted} in the top 15, got ${results.slice(0, 15).map(show)}`, results.slice(0, 15).some((r) => show(r) === wanted));
+  }
+
+  // --- details of a result ---
+  {
+    const [r] = await run('myounichi');
+    ok('secondary reading: 明日 found via みょうにち', r.kanji === '明日' && r.matchedReading === 'みょうにち');
+    const kyou = await run('今日');
+    ok('entries sharing a spelling are all found', ['きょう', 'こんにちは'].every((k) => kyou.some((x) => x.reading === k)));
+    ok('inflection is reported', (await run('食べました'))[0].inflection === 'Polite past');
+    ok('uninflected match has none', (await run('食べる'))[0].inflection === null);
+    ok('English-only results are marked', (await run('water'))[0].englishOnly);
+    ok('Japanese results are not', !(await run('taberu'))[0].englishOnly);
+    ok('typo correction is reported', (await search('gaksei', { romaji: true, english: true })).correction === 'がくせい');
+    ok('no duplicates (食べるラー油 has two matching spellings)', await run('食べる').then((rs) => new Set(rs.map((x) => x.seq)).size === rs.length));
+    ok('english: false', (await run('water', { english: false })).every((x) => !x.englishOnly));
+    ok('nothing found', (await run('zzq')).length === 0);
+  }
+
+  // Previews embedded in the indexes must equal what the full entry gives.
+  {
+    let checked = 0, different = 0;
+    for (const file of ['english/wat_', 'english/eat_', 'kana/た', 'kana/し']) {
+      const idx = JSON.parse(fs.readFileSync(path.join(ROOT, `data/index/${file}.json`), 'utf8'));
+      for (const [gid, [seq, kanji, reading, gloss, pos, common]] of Object.entries(idx.p)) {
+        const p = require('../search.js').previewOf(await DataStore.entryByGid(Number(gid)));
+        checked++;
+        if (p.seq !== seq || p.kanji !== (kanji || null) || p.reading !== reading || p.pos !== (pos || null)
+          || p.common !== !!common || !p.gloss.startsWith(gloss.replace(/…$/, ''))) different++;
+      }
+    }
+    ok(`embedded previews match their entries (${different} of ${checked} differ)`, checked > 100 && !different);
+  }
+
+  // Old bookmarks/notepad items identify a word by seq.
+  ok('entryBySeq finds 食べる', (await DataStore.entryBySeq('1358280')).entry.k[0].t === '食べる');
+  ok('entryBySeq: unknown id', await DataStore.entryBySeq('42') === null);
+
+  // --- the point of the data layout: a search stays small ---
+  for (const [q, maxFiles, maxKB] of [['dog', 4, 250], ['taberu', 4, 300], ['食べました', 4, 150], ['た', 8, 400]]) {
+    for (const k of Object.keys(require.cache)) if (/data-loader|search\.js/.test(k)) delete require.cache[k];
+    requested = [];
+    await require('../search.js').search(q, { romaji: true, english: true });
+    const files = requested.filter((u) => fs.existsSync(path.join(ROOT, u)));
+    const kb = files.reduce((sum, u) => sum + fs.statSync(path.join(ROOT, u)).size, 0) / 1000;
+    ok(`${q}: ${files.length} files (max ${maxFiles}), ${kb.toFixed(0)} KB uncompressed (max ${maxKB})`, files.length <= maxFiles && kb <= maxKB);
+  }
+
+  // A failed fetch is an error, not "no results", and isn't remembered.
+  {
+    offline = true;
+    let failed = false;
+    await run('ぬま').catch(() => { failed = true; });
+    offline = false;
+    ok('offline search rejects', failed);
+    ok('and works again afterwards', (await run('ぬま'))[0].reading === 'ぬま');
+  }
+
+  // --- fuzzyPrefixDistance ---
+  ok('prefix is distance 0', fuzzyPrefixDistance('がくせ', 'がくせい', 2) === 0);
+  ok('leftover letter counts half', fuzzyPrefixDistance('がkせい', 'がくせい', 2) === 0.5);
+  ok('missing kana', fuzzyPrefixDistance('しょがっこ', 'しょうがっこう', 2) === 1);
+  ok('beyond the limit', fuzzyPrefixDistance('あいう', 'かきく', 1) === 2);
+
+  // --- only part of the data reachable (offline) ---
+  {
+    const online = global.fetch;
+    global.fetch = async (url) => { if (url.includes('index/english')) throw new TypeError('offline'); return online(url); };
+    const partial = await search('zutto', { romaji: true, english: true });
+    ok('Japanese results survive a failed English lookup', partial.results.length > 0 && partial.incomplete);
+    global.fetch = online;
+    ok('complete otherwise', !(await search('zutto', { romaji: true, english: true })).incomplete);
+  }
+
+  // --- data from another release than the page ---
+  {
+    globalThis.JED_WORDS_BUILD = 'something-else';
+    let error = null;
+    await run('ねこ').catch((e) => { error = e; });
+    ok('mixing data releases is refused', error && error.name === 'StaleDataError');
+    globalThis.JED_WORDS_BUILD = /JED_WORDS_BUILD = '(\w+)'/.exec(fs.readFileSync(path.join(ROOT, 'js/data-version.js'), 'utf8'))[1];
+    ok('the stamped build matches the data', (await run('ねこ')).length > 0 && (await run('猫')).length > 0 && (await run('cat')).length > 0);
+    delete globalThis.JED_WORDS_BUILD;
+  }
+
+  // Syntax/APIs that keep the whole script from working in Safari < 16.4.
+  for (const file of fs.readdirSync(path.join(ROOT, 'js')).filter((f) => f.endsWith('.js'))) {
+    ok(`${file}: no regex lookbehind or Object.hasOwn(`, !/\(\?<[=!]|Object\.hasOwn\(/.test(fs.readFileSync(path.join(ROOT, 'js', file), 'utf8')));
+  }
+
   console.log(`search: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
-});
+}
+main().catch((e) => { console.error(e); process.exit(1); });

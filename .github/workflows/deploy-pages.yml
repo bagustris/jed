@@ -1,0 +1,63 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  # Stamps the next YYYY-MM-DD.N version (CHANGELOG, sw.js cache name, About
+  # fallback) and commits it to main. Deploy then builds from that new commit.
+  release:
+    if: github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(release)')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bump version
+        run: |
+          # A merge commit's body holds the PR title; a squash commit's subject is it.
+          title=$(git log -1 --format=%b | sed -n '/./{p;q}')
+          [ -n "$title" ] || title=$(git log -1 --format=%s)
+          version=$(python3 scripts/bump-version.py --title "$title")
+          echo "Released $version"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md sw.js index.html
+          git commit -m "chore(release): v$version"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+  deploy:
+    needs: release
+    # Run when release succeeded or was skipped (manual dispatch, or the release commit itself).
+    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # tip of main, including the release commit
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

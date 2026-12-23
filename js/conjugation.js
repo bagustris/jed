@@ -30,6 +30,7 @@
     'る': { a: 'ら', i: 'り', e: 'れ', o: 'ろ', te: 'って', ta: 'った' },
   };
   const IKU_YUKU_TE_TA = { te: 'って', ta: 'った' }; // v5k-s: 行く/いく class keeps sokuon, not い-onbin
+  const TOU_KOU_TE_TA = { te: 'うて', ta: 'うた' }; // v5u-s: 問う/請う class has no onbin at all
 
   function dropTail(s, n) {
     return n === 0 ? s : s.slice(0, -n);
@@ -106,9 +107,9 @@
     ]);
   }
 
-  // v5r-i (irregular -aru honorifics: くださる/いらっしゃる/おっしゃる/なさる/ござる):
+  // v5aru (irregular -aru honorifics: くださる/いらっしゃる/おっしゃる/なさる/ござる):
   // masu-stem and imperative use い instead of り; everything else regular godan る-row.
-  function conjugateGodanRI(reading, kanji) {
+  function conjugateGodanAru(reading, kanji) {
     const forms = conjugateGodan(reading, kanji, 'る');
     const kanaStem = dropTail(reading, 1);
     const kanjiStem = kanji ? dropTail(kanji, 1) : null;
@@ -118,6 +119,27 @@
     const imperative = form('imperative', kanaStem + 'い', kanjiStem !== null ? kanjiStem + 'い' : null);
     const byId = Object.fromEntries([...overrides, imperative].map((f) => [f.id, f]));
     return forms.map((f) => byId[f.id] || f);
+  }
+
+  // v5r-i: ある and compounds ending in it. Regular except that its negative
+  // is ない itself (not あらない), and it has no potential/passive/causative.
+  function conjugateAru(reading, kanji) {
+    if (!reading.endsWith('ある')) return null;
+    const missing = ['potential', 'passive', 'causative', 'causativePassive'];
+    const stem = (s, tail) => (s && s.endsWith(tail) ? dropTail(s, tail.length) : null);
+    const kanaStem = stem(reading, 'ある');
+    const kanjiStem = stem(kanji, 'ある') ?? stem(kanji, '有る') ?? stem(kanji, '在る');
+    const negative = (id, kana) => form(id, kanaStem + kana, kanjiStem === null ? null : kanjiStem + kana);
+    return conjugateGodan(reading, kanji, 'る')
+      .filter((f) => !missing.includes(f.id))
+      .map((f) => (f.id === 'nai' ? negative('nai', 'ない') : f.id === 'nakatta' ? negative('nakatta', 'なかった') : f));
+  }
+
+  // v1-s: くれる, ichidan except for its bare-stem imperative (くれ, not くれろ).
+  function conjugateKureru(reading, kanji) {
+    return conjugateIchidan(reading, kanji).map((f) => (
+      f.id === 'imperative' ? form('imperative', dropTail(reading, 1), kanji ? dropTail(kanji, 1) : null) : f
+    ));
   }
 
   function conjugateIchidan(reading, kanji) {
@@ -156,12 +178,17 @@
     ]);
   }
 
-  // vs/vs-s/vs-i: する verbs, incl. noun+する compounds (勉強する). Potential
-  // of plain する is irregular できる (not される, which is passive).
+  // vs-i/vs: する itself and noun+する compounds. JMdict lists the latter as
+  // the bare noun tagged `vs` (勉強, not 勉強する), so する is appended when
+  // it isn't there yet. Potential of する is irregular できる (not される,
+  // which is passive).
   function conjugateSuru(reading, kanji) {
-    if (!reading.endsWith('する')) return null;
+    if (!reading.endsWith('する')) {
+      reading += 'する';
+      kanji = kanji && `${kanji}する`;
+    }
     const kanaStem = dropTail(reading, 2);
-    const kanjiStem = kanji ? (kanji.endsWith('する') ? dropTail(kanji, 2) : kanji) : null;
+    const kanjiStem = kanji ? kanji.replace(/(する|為る)$/, '') : null;
     return buildForms(reading, kanji, { kana: reading, kanji }, kanaStem, kanjiStem, [
       ['masu', 'します'], ['masen', 'しません'], ['mashita', 'しました'], ['masenDeshita', 'しませんでした'],
       ['nai', 'しない'], ['ta', 'した'], ['nakatta', 'しなかった'], ['te', 'して'],
@@ -171,13 +198,29 @@
     ]);
   }
 
+  // vs-s: single-kanji する verbs, which conjugate partly like godan す verbs.
+  // After っ/ん the する pattern mostly survives (接する -> 接しない), otherwise
+  // the godan one wins (愛する -> 愛さない). Neither has a できる potential.
+  function conjugateSuruSpecial(reading, kanji) {
+    if (!reading.endsWith('する')) return null;
+    const kanaStem = dropTail(reading, 2);
+    const kanjiStem = kanji ? dropTail(kanji, 2) : null;
+    const suffixes = { potential: 'せる' };
+    if (!/[っん]$/.test(kanaStem)) {
+      Object.assign(suffixes, { nai: 'さない', nakatta: 'さなかった', volitional: 'そう', imperative: 'せ' });
+    }
+    return conjugateSuru(reading, kanji).map((f) => (
+      suffixes[f.id] ? form(f.id, kanaStem + suffixes[f.id], kanjiStem === null ? null : kanjiStem + suffixes[f.id]) : f
+    ));
+  }
+
   function conjugateAdjI(reading, kanji, isIrregularII) {
     // いい/よい: いい only exists as the dictionary form; every other form
-    // conjugates off よい's stem (よくない, not いくない). The kanji form (if
-    // any) is almost always 良い either way, so its stem drops the same 1
-    // trailing character regardless of which reading variant was typed.
-    const kanaStem = isIrregularII ? 'よ' : dropTail(reading, 1);
-    const kanjiStem = kanji ? dropTail(kanji, 1) : null;
+    // conjugates off よい's stem (よくない, not いくない), also at the end of a
+    // compound (かっこいい -> かっこよくない). A 良い ending just drops its い.
+    const stem = (s) => (isIrregularII && s.endsWith('いい') ? dropTail(s, 2) + 'よ' : dropTail(s, 1));
+    const kanaStem = stem(reading);
+    const kanjiStem = kanji ? stem(kanji) : null;
     const forms = buildForms(reading, kanji, { kana: reading, kanji }, kanaStem, kanjiStem, [
       ['kunai', 'くない'], ['katta', 'かった'], ['kunakatta', 'くなかった'],
       ['kute', 'くて'], ['adverbial', 'く'], ['keba', 'ければ'],
@@ -200,9 +243,12 @@
     const has = (tag) => pos.includes(tag);
 
     if (has('vk')) return conjugateKuru(reading, kanji);
-    if (has('vs') || has('vs-s') || has('vs-i')) return conjugateSuru(reading, kanji);
+    if (has('vs-s')) return conjugateSuruSpecial(reading, kanji);
+    if (has('vs-i') || has('vs')) return conjugateSuru(reading, kanji);
     if (has('v1')) return conjugateIchidan(reading, kanji);
-    if (has('v5r-i') || has('v5aru')) return conjugateGodanRI(reading, kanji);
+    if (has('v1-s')) return conjugateKureru(reading, kanji);
+    if (has('v5aru')) return conjugateGodanAru(reading, kanji);
+    if (has('v5r-i')) return conjugateAru(reading, kanji);
     if (has('v5k-s')) return conjugateGodan(reading, kanji, 'く', IKU_YUKU_TE_TA);
     if (has('v5k')) return conjugateGodan(reading, kanji, 'く');
     if (has('v5g')) return conjugateGodan(reading, kanji, 'ぐ');
@@ -212,7 +258,8 @@
     if (has('v5b')) return conjugateGodan(reading, kanji, 'ぶ');
     if (has('v5m')) return conjugateGodan(reading, kanji, 'む');
     if (has('v5r')) return conjugateGodan(reading, kanji, 'る');
-    if (has('v5u-s') || has('v5u')) return conjugateGodan(reading, kanji, 'う');
+    if (has('v5u-s')) return conjugateGodan(reading, kanji, 'う', TOU_KOU_TE_TA);
+    if (has('v5u')) return conjugateGodan(reading, kanji, 'う');
 
     if (has('adj-ix')) return conjugateAdjI(reading, kanji, true);
     if (has('adj-i')) return conjugateAdjI(reading, kanji, false);
@@ -221,5 +268,5 @@
     return null; // archaic (v2*/v4*), vz/vr/vn/v-unspec, adj-shiku/nari/ku/pn/f/no/t: not attempted
   }
 
-  return { conjugate, FORM_LABELS };
+  return { conjugate };
 });

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Add a `furigana` field to every sentence in data/kanji-sentences.json and
-data/word-sentences.json, mapping the corpus's own human-tagged word
-readings to each sentence rather than guessing from data/kanji.json's
+"""Add a `furigana` field to every sentence in data/sentences/kanji/ and
+data/sentences/word/, mapping the corpus's own human-tagged word
+readings to each sentence rather than guessing from data/kanji/'s
 on'yomi/kun'yomi tables (unreliable for compounds and jukujikun).
 
 Source: EDRDG's raw indexed Tanaka Corpus file (examples.utf, same underlying
@@ -37,14 +37,13 @@ left without a `furigana` field; the frontend already falls back to plain
 text for those.
 """
 import gzip
-import json
 import os
 import re
 import sys
 import urllib.request
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "data")
+from _common import char_bucket, read_buckets, seq_bucket, stamp_data_version, write_buckets
+
 EXAMPLES_URL = "http://ftp.edrdg.org/pub/Nihongo/examples.utf.gz"
 MAX_SKIP = 8  # max untokenized chars (punctuation, quote marks) to skip between tokens
 
@@ -139,18 +138,14 @@ def load_corpus(path):
     return corpus
 
 
-SENTENCE_FILES = ["kanji-sentences.json", "word-sentences.json"]
+SENTENCE_DIRS = {"sentences/kanji": char_bucket, "sentences/word": seq_bucket}
 
 
 def main():
     datasets = {}
     unique_jp = set()
-    for name in SENTENCE_FILES:
-        path = os.path.join(DATA, name)
-        if not os.path.exists(path):
-            raise SystemExit(f"missing {path} -- run build_sentences.py / build_word_sentences.py first")
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+    for name in SENTENCE_DIRS:
+        data = read_buckets(name)
         datasets[name] = data
         unique_jp |= {s["jp"] for sents in data.values() for s in sents}
     print(f"unique jp sentences needing furigana: {len(unique_jp)}", file=sys.stderr)
@@ -188,12 +183,9 @@ def main():
                     s["furigana"] = fg
                     applied += 1
 
-        path = os.path.join(DATA, name)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-
-        size_mb = os.path.getsize(path) / 1e6
-        print(f"applied furigana to {applied} sentence objects; {path} now {size_mb:.2f} MB", file=sys.stderr)
+        write_buckets(name, data, SENTENCE_DIRS[name])
+        print(f"applied furigana to {applied} sentence objects in {name}", file=sys.stderr)
+    stamp_data_version()
 
 
 if __name__ == "__main__":

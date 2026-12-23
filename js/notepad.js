@@ -26,8 +26,10 @@
       storage.setItem(KEY, JSON.stringify(entries));
     }
 
-    function key(seq, shard) {
-      return `${shard}:${seq}`;
+    // JMdict ids are unique on their own. `shard` is only kept for the URL;
+    // it follows the entry's first reading, which a data update may change.
+    function key(seq) {
+      return String(seq);
     }
 
     function list() {

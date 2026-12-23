@@ -17,12 +17,18 @@
     return /[bcdfghjklmpqrstvwxyz]/.test(ch);
   }
 
+  function toHiraganaChars(katakana) {
+    return katakana.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  }
+
   // Build a { map: Map<romaji,hiragana>, sortedKeys: string[] (longest first) }
   // from the parsed data/kana-romaji.json object.
   function buildTable(data) {
     const map = new Map();
-    for (const { romaji, hiragana } of data.romajiToKana) {
-      map.set(romaji, hiragana);
+    for (const { romaji, hiragana, katakana } of data.romajiToKana) {
+      // Loanword-only syllables (fa, ti, she, va...) have no hiragana column.
+      const kana = hiragana || (katakana && toHiraganaChars(katakana));
+      if (kana) map.set(romaji, kana);
     }
     if (!map.has('n')) map.set('n', 'ん'); // safety net; present in the ported data anyway
     for (const [alt, canonical] of Object.entries(data.alternateRomaji || {})) {
@@ -40,7 +46,9 @@
   // own. The one real special case is an explicit apostrophe, which forces a
   // syllable-final ん before a vowel/y that would otherwise combine into the
   // next mora (kon'ya -> こんや, not こんにゃ). A doubled consonant other
-  // than n inserts っ (kitte -> きって).
+  // than n inserts っ (kitte -> きって), as does Hepburn's "tch" (matcha ->
+  // まっちゃ); Hepburn's m before b/m/p is ん (shimbun -> しんぶん), and a
+  // hyphen after a syllable is a long vowel mark (ko-hi- -> こーひー).
   function toHiragana(input, table) {
     const { map, sortedKeys } = table;
     const s = input.toLowerCase();
@@ -55,7 +63,19 @@
         continue;
       }
 
-      if (isConsonant(ch) && ch !== 'n' && s[i + 1] === ch) {
+      if (ch === 'm' && /[bmp]/.test(s[i + 1] || '')) {
+        out += 'ん';
+        i += 1;
+        continue;
+      }
+
+      if (ch === '-' && /[ぁ-ゖ]$/.test(out)) {
+        out += 'ー';
+        i += 1;
+        continue;
+      }
+
+      if (isConsonant(ch) && ch !== 'n' && (s[i + 1] === ch || s.startsWith('tch', i))) {
         out += 'っ';
         i += 1;
         continue;
@@ -88,15 +108,11 @@
   async function load() {
     if (cachedTable) return cachedTable;
     const res = await fetch('data/kana-romaji.json');
+    if (!res.ok) throw new Error(`fetch failed: kana-romaji.json (${res.status})`);
     const data = await res.json();
     cachedTable = buildTable(data);
     return cachedTable;
   }
 
-  function convert(input) {
-    if (!cachedTable) return input; // not loaded yet -- caller should await load() first
-    return toHiragana(input, cachedTable);
-  }
-
-  return { buildTable, toHiragana, toKatakana, load, convert };
+  return { buildTable, toHiragana, toHiraganaChars, toKatakana, load };
 });
