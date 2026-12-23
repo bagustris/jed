@@ -1,5 +1,5 @@
 // CACHE_VERSION is stamped by scripts/bump-version.py on every release.
-const CACHE_VERSION = 'jed-unreleased';
+const CACHE_VERSION = 'jed-v2026-12-23.1';
 importScripts('js/data-version.js'); // sets self.JED_DATA_VERSION
 
 // Dictionary data has its own cache, named after the data it holds: an app
