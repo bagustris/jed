@@ -638,6 +638,12 @@
     const svg = el.querySelector('svg');
     svg.style.color = 'var(--accent)';
     svg.style.cursor = 'pointer';
+    const parts = kanjiComponentParts(svg);
+    if (parts.length >= 2) {
+      colorizeComponents(parts);
+      el.querySelector('.stroke-order-controls').before(renderComponentLegend(parts));
+    }
+    addStrokeDots(svg); // after coloring: each dot copies its stroke's color
     animateStrokeOrder(svg);
     el.querySelector('#btn-replay-stroke').addEventListener('click', () => animateStrokeOrder(svg));
     svg.addEventListener('click', () => animateStrokeOrder(svg));
@@ -646,17 +652,109 @@
     });
   }
 
+  // The components a kanji is built from (諮 = 言 + 咨), as [{label, nodes}].
+  // KanjiVG nests groups down to single strokes; only the direct children of
+  // the whole-character group are the components a learner would name. This is
+  // a different decomposition from the KRADFILE radicals shown further up.
+  // Ported from kanji-drill, like the coloring and dots below.
+  function kanjiComponentParts(svg) {
+    const root = svg.querySelector('[id^="kvg:StrokePaths"]')?.firstElementChild;
+    if (!root) return [];
+    // Looks through groups without a label, e.g. around the right half of 術's 行.
+    const labelledGroups = (node) => [...node.children]
+      .filter((c) => c.tagName.toLowerCase() === 'g')
+      .flatMap((c) => (c.getAttribute('kvg:element') ? [c] : labelledGroups(c)));
+    const partNumber = (node) => parseInt(node.getAttribute('kvg:part'), 10);
+    const parts = [];
+    const add = (node) => {
+      const label = node.getAttribute('kvg:element');
+      // "CDP-XXXX" is a component with no Unicode character: use its children.
+      if (/^CDP-/i.test(label)) {
+        labelledGroups(node).forEach(add);
+        return;
+      }
+      // A component drawn in two pieces has kvg:part 1, 2, ...; join them. A
+      // number that restarts is a second copy of the same component.
+      const number = partNumber(node);
+      const existing = number
+        && parts.find((p) => p.label === label && p.nodes.every((n) => partNumber(n) < number));
+      if (existing) existing.nodes.push(node);
+      else parts.push({ label, nodes: [node] });
+    };
+    labelledGroups(root).forEach(add);
+    // Some kanji (斗, 年) have strokes outside every component. A breakdown that
+    // leaves strokes out would be wrong, so those count as having none.
+    const covered = parts.flatMap((p) => p.nodes)
+      .reduce((sum, node) => sum + node.querySelectorAll('path').length, 0);
+    return covered === root.querySelectorAll('path').length ? parts : [];
+  }
+
+  // Only three jōyō kanji (器, 寝, 鬱) have more than four; there colors repeat.
+  function componentColor(index) { return `var(--kanji-part-${(index % 4) + 1})`; }
+
+  function colorizeComponents(parts) {
+    parts.forEach((part, i) => {
+      for (const node of part.nodes) {
+        node.querySelectorAll('path').forEach((path) => { path.style.stroke = componentColor(i); });
+      }
+    });
+  }
+
+  function renderComponentLegend(parts) {
+    const legend = document.createElement('div');
+    legend.className = 'component-legend';
+    legend.innerHTML = '<span class="component-legend-label">構成 Components</span>' + parts
+      .map((part, i) => `<a class="component-part" style="color:${componentColor(i)}">${escapeHtml(part.label)}</a>`)
+      .join('<span class="component-sep">+</span>');
+    legend.querySelectorAll('.component-part').forEach((link, i) => linkComponent(link, parts[i]));
+    return legend;
+  }
+
+  // Some components have no KANJIDIC2 data under their own character. Link
+  // those to the form they stand for (⻌ -> 辶) or, failing that, to nothing.
+  // A failed request says nothing about the data, so it must not fall through.
+  async function linkComponent(link, part) {
+    try {
+      for (const char of [part.label, part.nodes[0].getAttribute('kvg:original')]) {
+        if (char && isKanjiChar(char) && await DataStore.kanjiInfo(char)) {
+          link.href = `#/kanji/${encodeURIComponent(char)}`;
+          return;
+        }
+      }
+    } catch (e) { /* offline: leave it unlinked */ }
+  }
+
+  // One dot per stroke, which travels along it like a pen tip while it is
+  // drawn and then disappears (the stroke-dot keyframes in style.css). It is
+  // a sibling of its path so that any transform on the group applies to both.
+  function addStrokeDots(svg) {
+    if (!window.CSS?.supports('offset-path', 'path("M0 0")')) return;
+    svg.querySelectorAll('[id^="kvg:StrokePaths"] path').forEach((path) => {
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('class', 'stroke-dot');
+      dot.setAttribute('r', '3.5');
+      dot.style.fill = path.style.stroke || 'currentColor';
+      dot.style.offsetPath = `path("${path.getAttribute('d')}")`;
+      path.after(dot);
+    });
+  }
+
   function animateStrokeOrder(svg) {
     const paths = svg.querySelectorAll('[id^="kvg:StrokePaths"] path');
+    const dots = svg.querySelectorAll('.stroke-dot'); // same order as paths, or empty
     paths.forEach((path, i) => {
       const len = path.getTotalLength();
       path.style.transition = 'none';
       path.style.strokeDasharray = String(len);
       path.style.strokeDashoffset = String(len);
+      const dot = dots[i];
+      if (dot) dot.style.animation = 'none';
       // force reflow so the transition below animates from this state
       void path.getBoundingClientRect();
       path.style.transition = 'stroke-dashoffset 0.7s ease-in-out';
       path.style.transitionDelay = `${i * 0.6}s`;
+      // same duration, easing and delay as the stroke, so the dot stays on its tip
+      if (dot) dot.style.animation = `stroke-dot 0.7s ease-in-out ${i * 0.6}s both`;
       requestAnimationFrame(() => { path.style.strokeDashoffset = '0'; });
     });
   }

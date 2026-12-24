@@ -11,6 +11,13 @@ day. They are stamped automatically on push to `main` (see
 The version shown in Settings → About is read from the latest entry below, so
 this file is the single source of truth for the app version.
 
+## [Unreleased]
+
+### Added
+- Stroke order diagram: each component of the kanji has its own color, with a
+  legend that links to the components' own pages, and a dot moves along each
+  stroke as it is drawn.
+
 ## [2026-12-23.2]
 
 ### Changed
