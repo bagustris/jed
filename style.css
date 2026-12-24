@@ -9,6 +9,11 @@
   --radius: 12px;
   --danger: #c0392b;
   --success: #2e7d32;
+  /* Components in the stroke-order diagram and its legend */
+  --kanji-part-1: #2f6fb0;
+  --kanji-part-2: #7d4fa8;
+  --kanji-part-3: #16806f;
+  --kanji-part-4: #a85a0c;
 }
 
 :root[data-theme="dark"] {
@@ -17,6 +22,10 @@
   --fg-muted: #9aa1c4;
   --card-bg: #1c2140;
   --border: #2c3358;
+  --kanji-part-1: #6fa8e0;
+  --kanji-part-2: #b992d9;
+  --kanji-part-3: #4fc9b0;
+  --kanji-part-4: #e0985a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -26,6 +35,10 @@
     --fg-muted: #9aa1c4;
     --card-bg: #1c2140;
     --border: #2c3358;
+    --kanji-part-1: #6fa8e0;
+    --kanji-part-2: #b992d9;
+    --kanji-part-3: #4fc9b0;
+    --kanji-part-4: #e0985a;
   }
 }
 
@@ -293,6 +306,19 @@ html, body {
 .stroke-order-box { margin: 0.8rem 0; text-align: center; }
 .stroke-order-box svg { max-width: 220px; width: 100%; height: auto; }
 .stroke-order-box.show-numbers-off [id^="kvg:StrokeNumbers"] { display: none; }
+/* The timing function applies between keyframes, so offset-distance (0% and
+   100% only) eases over the whole stroke exactly like its dashoffset does. */
+.stroke-dot { stroke: var(--bg); stroke-width: 1.3; }
+@keyframes stroke-dot {
+  0% { opacity: 0; offset-distance: 0%; }
+  4%, 75% { opacity: 1; }
+  100% { opacity: 0; offset-distance: 100%; }
+}
+.component-legend { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0.4rem; }
+.component-legend-label { font-size: 0.72rem; color: var(--fg-muted); }
+.component-part { font-size: 1.5rem; line-height: 1.3; text-decoration: none; }
+.component-part[href]:hover, .component-part[href]:focus-visible { text-decoration: underline; }
+.component-sep { color: var(--fg-muted); }
 .stroke-order-controls { margin-top: 0.4rem; }
 .stroke-order-controls button {
   background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px;
