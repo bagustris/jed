@@ -11,7 +11,7 @@ day. They are stamped automatically on push to `main` (see
 The version shown in Settings → About is read from the latest entry below, so
 this file is the single source of truth for the app version.
 
-## [Unreleased]
+## [2026-12-24.1]
 
 ### Added
 - Stroke order diagram: each component of the kanji has its own color, with a
