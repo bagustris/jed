@@ -1,6 +1,13 @@
 # Data regeneration
 
 ```bash
+./update.sh [scratch-dir]   # runs every step below in order; scratch-dir defaults to /tmp/jed-build
+```
+
+It stops before changing anything if the APK tables described below are missing.
+Or run the steps individually:
+
+```bash
 python3 download_sources.py /tmp/jed-build   # fetch JMdict/KANJIDIC2/KRADFILE/RADKFILE/JMdict-examples/KanjiVG
 python3 build_data.py /tmp/jed-build          # shard + convert into ../data/
 python3 build_sentences.py /tmp/jed-build     # build ../data/sentences/kanji/ (needs build_data.py's data/kanji/ first)
