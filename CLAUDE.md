@@ -82,7 +82,8 @@ data without a DOM. Load order in `index.html` encodes the dependency graph:
    `js/search.js` (`Search`) — depends on `DataStore`, `Deinflector`,
    `KanaConvert`.
 5. `js/radicals.js` (`RadicalPicker`) — no dependencies (pure functions over
-   an already-loaded `data/radicals.json`).
+   an already-loaded `data/radicals.json`); `js/components.js` (`Components`) —
+   no dependencies, components of the kanji KanjiVG doesn't split completely.
 6. `js/notepad.js` (`Notepad`), `js/history.js` (`ViewHistory`),
    `js/settings.js` (`SettingsManager`) — each a `localStorage` CRUD module
    with its own key (`jed-notepad`, `jed-history`, `jed-settings`),

@@ -24,6 +24,7 @@ const CORE_ASSETS = [
   'js/deinflect.js',
   'js/search.js',
   'js/radicals.js',
+  'js/components.js',
   'js/notepad.js',
   'js/history.js',
   'js/settings.js',

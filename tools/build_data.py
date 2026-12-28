@@ -55,6 +55,10 @@ def build_words():
 
 # ------------------------------------------------------------ kanji data --
 
+# Jōyō kanji that KRADFILE/RADKFILE only have under their JIS X 0208 form.
+KRAD_VARIANT = {"剝": "剥", "𠮟": "叱"}
+
+
 def build_kanji():
     kanjidic_path = find_one(SCRATCH, "kanjidic2-en-*.json")
     kradfile_path = find_one(SCRATCH, "kradfile-*.json")
@@ -97,7 +101,7 @@ def build_kanji():
             "meanings": meanings,
             "readings_on": on,
             "readings_kun": kun,
-            "radicals": krad.get(c["literal"], []),
+            "radicals": krad.get(c["literal"]) or krad.get(KRAD_VARIANT.get(c["literal"]), []),
             "jouyo": jouyo,
         }
 
@@ -160,6 +164,8 @@ def build_radicals():
         if kanji_list is None:
             unmatched += 1
             kanji_list = []
+        kanji_list = kanji_list + [k for k, form in KRAD_VARIANT.items()
+                                   if form in kanji_list and k not in kanji_list]
         out.append({**e, "kanji": kanji_list})
 
     # KRADFILE's stand-in for the 𠂉 at the top of 気/毎/年, missing from the
