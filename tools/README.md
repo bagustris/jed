@@ -4,7 +4,6 @@
 ./update.sh [scratch-dir]   # runs every step below in order; scratch-dir defaults to /tmp/jed-build
 ```
 
-It stops before changing anything if the APK tables described below are missing.
 Or run the steps individually:
 
 ```bash
@@ -25,16 +24,9 @@ export (`jpn_sentences.tsv`, `eng_sentences.tsv`, `jpn-eng_links.tsv`, a few
 tens of MB) into the same scratch dir, the same way `build_furigana.py`
 self-downloads `examples.utf` — see that script's own note below.
 
-`build_data.py` also reads two small hand-recovered tables outside this
-repo, from the original JED APK teardown (see `../CREDITS.md`):
-
-- `/tmp/jed/extracted/com/umibouzu/japanese/radicals/radicals.dat`
-- `/tmp/jed/extracted/com/umibouzu/japanese/kana/*.dat`
-
-If those paths don't exist on a future machine, either re-extract the APK
-(`unzip com_umibouzu_jed_0.5.5_03_14_2011.apk`) or keep a copy of
-`data/radicals.json` / `data/kana-romaji.json` around — once built, neither
-input changes, so this half of the pipeline never needs to run again.
+Two files under `data/` are not rebuilt, because nothing upstream changes them:
+`kana-romaji.json`, and everything in `radicals.json` except each radical's list
+of kanji, which `build_data.py` refreshes from RADKFILE. Keep both in the repo.
 
 ## Frontend/build contract
 
