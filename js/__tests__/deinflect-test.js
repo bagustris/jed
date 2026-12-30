@@ -31,6 +31,11 @@ ok('continuations: 食べている', finds('食べている', '食べる', 'v1')
 ok('continuations: 飲みたくない', finds('飲みたくない', '飲む', 'v5m'));
 ok('forms of forms: 書かせられました', finds('書かせられました', '書く', 'v5k'));
 ok('な-adjective before a noun: 静かな', finds('静かな', '静か', 'adj-na'));
+ok('short potential: 食べれる', finds('食べれる', '食べる', 'v1') && finds('こなかった', 'くる', 'vk') && finds('来れない', '来る', 'vk'));
+ok('short causative-passive: 書かされる', finds('書かされる', '書く', 'v5k') && !finds('はなさされる', 'はなす', 'v5s'));
+ok('contractions: 食べちゃった, 飲んじゃう, 飲んどく', finds('食べちゃった', '食べる', 'v1') && finds('飲んじゃう', '飲む', 'v5m') && finds('飲んどく', '飲む', 'v5m'));
+ok('する + ず is せず, not しず', finds('勉強せずに', '勉強', 'vs') && !finds('勉強しずに', '勉強', 'vs'));
+ok('きん, いぬ, あさ are too short to be inflected', ['きん', 'いぬ', 'あさ'].every((w) => deinflect(w).length === 0));
 ok('dictionary form of a noun gives nothing', deinflect('本').length === 0);
 
 console.log(`deinflect: ${pass} passed, ${fail} failed`);

@@ -51,10 +51,12 @@
 
   <section id="view-radicals" class="view hidden">
     <p class="view-intro">部首を選んで、その部首を含む漢字を絞り込みます。<span>Select radicals to find kanji containing all of them.</span></p>
-    <div id="radical-selected" class="radical-selected"></div>
+    <div id="radical-panel" class="radical-panel">
+      <div id="radical-selected" class="radical-selected"></div>
+      <h3 class="radical-results-heading hidden" id="radical-results-heading">一致する漢字 <span>Matching kanji</span></h3>
+      <div id="radical-results" class="kanji-grid"></div>
+    </div>
     <div id="radical-picker"></div>
-    <h3 class="radical-results-heading hidden" id="radical-results-heading">一致する漢字 <span>Matching kanji</span></h3>
-    <div id="radical-results" class="kanji-grid"></div>
   </section>
 
   <section id="view-notepad" class="view hidden">
@@ -135,7 +137,7 @@
 
     <div class="settings-row settings-row-column settings-about">
       <span class="settings-row-label">このアプリについて<span>About</span></span>
-      <p class="about-app">JED &mdash; Japanese-English Dictionary <span class="about-version" id="about-version">v2026-12-24.1</span></p>
+      <p class="about-app">JED &mdash; Japanese-English Dictionary <span class="about-version" id="about-version">v2026-12-30.1</span></p>
       <p class="about-note">データはJMdict/KANJIDIC2/KRADFILE/RADKFILE/KanjiVG/Tatoebaより。<span>Dictionary data from JMdict/KANJIDIC2/KRADFILE/RADKFILE/KanjiVG/Tatoeba &mdash; see CREDITS.md.</span></p>
       <a class="about-link" href="https://github.com/bagustris/jed" target="_blank" rel="noopener noreferrer">貢献・問題報告<span>Contribute / report an issue on GitHub</span></a>
     </div>

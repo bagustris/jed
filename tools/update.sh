@@ -12,6 +12,7 @@ python3 build_data.py "$SCRATCH"
 python3 build_sentences.py "$SCRATCH"
 python3 build_word_sentences.py "$SCRATCH"
 python3 build_furigana.py
+python3 _words.py  # rank the words again, now by the new sentences
 python3 build_kanji_words.py
 
 echo "Done. Scratch dir left at $SCRATCH -- safe to delete."

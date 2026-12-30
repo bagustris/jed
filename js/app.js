@@ -52,7 +52,7 @@
       .catch(() => toast('コピーできませんでした'));
   }
 
-  // Sentence playback is an explicit, best-effort aid. It is deliberately
+  // Playing a word or sentence is an explicit, best-effort aid. It is deliberately
   // separate from search and dictionary data, so the app still works fully
   // when a browser does not provide speech synthesis.
   function canSpeakJapanese() {
@@ -60,11 +60,25 @@
   }
   function speakJapanese(text) {
     if (!text || !canSpeakJapanese()) return;
-    window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
+    const failed = () => toast('読み上げできませんでした No Japanese voice available');
+    const voices = synth.getVoices();
+    const voice = voices.find((v) => /^ja([-_]|$)/i.test(v.lang)); // Android says ja_JP
+    // An empty list means little: it loads late, and some browsers never fill it.
+    if (voices.length && !voice) { failed(); return; }
+    synth.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'ja-JP';
-    window.speechSynthesis.speak(utterance);
+    if (voice) utterance.voice = voice;
+    const silent = setTimeout(failed, 4000);
+    utterance.onstart = () => clearTimeout(silent);
+    utterance.onerror = (e) => {
+      clearTimeout(silent);
+      if (e.error !== 'canceled' && e.error !== 'interrupted') failed();
+    };
+    synth.speak(utterance);
   }
+  if (canSpeakJapanese()) window.speechSynthesis.getVoices(); // starts loading the list
 
   // --- theme ---
   function applyTheme() {
@@ -168,7 +182,7 @@
     return `<ruby>${escapeHtml(kanjiHead)}<rt>${escapeHtml(readingHead)}</rt></ruby>${escapeHtml(tail)}`;
   }
 
-  function renderResultCard({ kanji, reading, gloss, common, pos, englishOnly, inflection, matchedReading }, onClick, opts) {
+  function renderResultCard({ kanji, reading, gloss, common, pos, englishOnly, inflection, matchedReading, kanaFirst }, onClick, opts) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'result-card';
@@ -181,11 +195,10 @@
       inflection, // the typed text is this form of the word
       matchedReading && `= ${matchedReading}`, // found via a reading other than the one shown
     ].filter(Boolean).map((text) => `<span class="result-source-badge">${escapeHtml(text)}</span>`).join('');
+    const [main, other] = kanji && !kanaFirst ? [kanji, reading] : [reading, kanji];
     const headword = (opts && opts.furigana && kanji)
       ? `<span class="kanji-form furigana-headword">${wordFurigana(kanji, reading)}</span>`
-      : (kanji
-        ? `<span class="kanji-form">${escapeHtml(kanji)}</span><span class="reading-form">${escapeHtml(reading)}</span>`
-        : `<span class="kanji-form">${escapeHtml(reading)}</span>`);
+      : `<span class="kanji-form">${escapeHtml(main)}</span>${other ? `<span class="reading-form">${escapeHtml(other)}</span>` : ''}`;
     btn.innerHTML = `
       <div class="result-headword">
         ${common ? '<span class="result-common-star">&#9733;</span>' : ''}
@@ -205,10 +218,11 @@
   let searchSeq = 0;
   let searchTimer = null;
   let shownQuery = null; // what #search-results currently shows
+  let isNewQuery = false; // it was just typed, and its results are not up yet
 
   function runSearch() {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(doSearch, 120);
+    searchTimer = setTimeout(() => doSearch(true), 120);
   }
 
   // The query is part of the URL, so a reload or a shared link brings it back.
@@ -224,10 +238,39 @@
 
   const STALE_DATA_MESSAGE = '辞書が更新されました。再読み込みしてください The dictionary was updated — please reload the page';
 
-  async function doSearch() {
+  // One slim row with the kanji of a short query, each linking to its page: the
+  // main facts about a single one, for several just what each of them means.
+  // Resolves to null when there is nothing to show; it must never fail a search.
+  async function renderKanjiRow(query) {
+    const chars = [...new Set([...query.normalize('NFKC')].filter(hasKanjiPage))];
+    if (!chars.length || chars.length > 4) return null;
+    const infos = await Promise.all(chars.map((c) => DataStore.kanjiInfo(c).catch(() => null)));
+    const links = chars.map((c, i) => {
+      const info = infos[i];
+      if (!info) return '';
+      // As in kanji-drill: on'yomi in katakana only from grade 3 on.
+      const on = info.readings_on.map((r) => (info.grade && info.grade <= 2 ? KanaConvert.toHiraganaChars(r) : r));
+      // The kun reading that fits the typed word comes first (食べる: た.べる).
+      const next = KanaConvert.toHiraganaChars(query[query.indexOf(c) + 1] || '');
+      const fits = (r) => !!next && (r.split('.')[1] || '').startsWith(next);
+      const kun = [...info.readings_kun].sort((a, b) => fits(b) - fits(a)).map((r) => r.replace(/[-.]/g, ''));
+      const readings = [on, kun].map((list) => [...new Set(list)].slice(0, 2).join('、')).filter(Boolean).join(' / ');
+      const text = chars.length > 1 ? info.meanings[0] : [readings, info.meanings.slice(0, 2).join(', ')].filter(Boolean).join(' · ');
+      return `<a href="#/kanji/${encodeURIComponent(c)}"><span class="kanji-row-char">${escapeHtml(c)}</span><span class="kanji-row-text">${escapeHtml(text)}</span></a>`;
+    }).join('');
+    if (!links) return null;
+    const row = document.createElement('div');
+    row.className = 'kanji-row';
+    row.innerHTML = links;
+    return row;
+  }
+
+  // `typed`: the user is searching, rather than coming back to a list.
+  async function doSearch(typed) {
     // Before anything else: clearing the box must also cancel a running search.
     const mySeq = ++searchSeq;
     const raw = searchInput.value.trim();
+    if (raw !== shownQuery) isNewQuery = !!typed;
     shownQuery = raw;
     if (parseHash().view === 'search') history.replaceState(history.state, '', searchHash(raw));
     if (!raw) {
@@ -242,8 +285,12 @@
     }, 250);
     const { romajiInput, searchBoth } = settings.get();
     let found;
+    let kanjiRow;
     try {
-      found = await Search.search(raw, { romaji: romajiInput, english: searchBoth });
+      [found, kanjiRow] = await Promise.all([
+        Search.search(raw, { romaji: romajiInput, english: searchBoth }),
+        renderKanjiRow(raw),
+      ]);
     } catch (e) {
       if (mySeq !== searchSeq) return;
       shownQuery = null; // allow a retry of the same text
@@ -266,18 +313,21 @@
     searchPreview.textContent = correction ? `${kana || raw} → ${correction}?` : kana || '';
     searchStatus.textContent = results.length
       ? `${results.length}件 results${incomplete ? ' (一部のみ partial — not everything could be loaded)' : ''}` : '';
-    if (!results.length) {
+    if (results.length) {
+      searchResults.replaceChildren(...results.map((r) => renderResultCard(r, () => navigateEntry(r.shard, r.seq))));
+    } else {
       searchResults.innerHTML = '<div class="empty-state">見つかりませんでした<span>No matches found</span></div>';
-      return;
     }
-    searchResults.replaceChildren(...results.map((r) => renderResultCard(r, () => navigateEntry(r.shard, r.seq))));
+    if (kanjiRow) searchResults.prepend(kanjiRow);
+    if (isNewQuery) window.scrollTo(0, 0); // the search box is sticky, so the page may be scrolled down
+    isNewQuery = false;
   }
 
   searchInput.addEventListener('input', runSearch);
   searchInput.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing) return;
     clearTimeout(searchTimer);
-    doSearch();
+    doSearch(true);
     searchInput.blur(); // puts the on-screen keyboard away
   });
   document.addEventListener('keydown', (e) => {
@@ -290,6 +340,8 @@
   });
 
   // ============================= Entry detail =============================
+
+  const NOT_SAVED_MESSAGE = '保存できませんでした Could not save: browser storage is full or blocked';
 
   async function renderEntryView(shard, seq, nav) {
     const container = document.getElementById('entry-detail');
@@ -316,14 +368,25 @@
 
     const kanjiForms = Search.displayForms(entry.k);
     const readingForms = Search.displayForms(entry.r);
-    const { kanji: primaryKanji, reading: primaryReading, gloss } = Search.previewOf(found);
-    viewHistory.record({ kind: 'word', seq, shard, kanji: primaryKanji, reading: primaryReading, gloss });
+    const { kanji: primaryKanji, reading: primaryReading, gloss, kanaFirst } = Search.previewOf(found);
+    const word = { seq, shard, kanji: primaryKanji, reading: primaryReading, gloss, kanaFirst };
+    viewHistory.record({ kind: 'word', ...word });
 
-    const kanjiFormHtml = (text) => `<span class="kanji-form">${[...text].map((c) => (isKanjiChar(c)
+    const kanjiFormHtml = (text) => `<span class="kanji-form">${[...text].map((c) => (hasKanjiPage(c)
       ? `<span class="k-char" data-char="${escapeHtml(c)}" role="button" tabindex="0" aria-label="${escapeHtml(c)} kanji detail">${escapeHtml(c)}</span>`
       : escapeHtml(c))).join('')}</span>`;
-    const [mainForm, ...otherForms] = kanjiForms.map((k) => kanjiFormHtml(k.t));
-    const readingsHtml = readingForms.map((r) => escapeHtml(r.t)).join('、');
+    // Usually written in kana: the kanji moves down to the other forms.
+    const otherForms = kanjiForms.map((k) => kanjiFormHtml(k.t));
+    const mainForm = kanaFirst ? undefined : otherForms.shift();
+    // Reads out the first reading; plain text where the browser can't.
+    const playable = (html, className) => (canSpeakJapanese()
+      ? `<button type="button" class="${className} playable" title="読み上げる Play" data-play>${html}</button>`
+      : `<span class="${className}">${html}</span>`);
+    const readings = readingForms.map((r) => escapeHtml(r.t));
+    const headHtml = mainForm
+      ? `<div class="entry-headwords">${mainForm}</div>${playable(readings.join('、'), 'entry-readings')}`
+      : `<div class="entry-headwords">${playable(escapeHtml(primaryReading), 'kanji-form')}</div>${
+        kanaFirst && readings.length > 1 ? `<span class="entry-readings">${readings.slice(1).join('、')}</span>` : ''}`;
 
     const sensesHtml = entry.s.map((s) => `
       <li class="sense-item">
@@ -338,8 +401,7 @@
     container.innerHTML = `
       <div class="entry-header">
         <div>
-          <div class="entry-headwords">${mainForm || `<span class="kanji-form">${escapeHtml(primaryReading)}</span>`}</div>
-          ${mainForm ? `<div class="entry-readings">${readingsHtml}</div>` : ''}
+          ${headHtml}
           ${otherForms.length ? `<div class="entry-other-forms"><span class="entry-other-label">他の表記 Other forms</span>${otherForms.join('')}</div>` : ''}
         </div>
         <div class="entry-actions">
@@ -363,6 +425,7 @@
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigateKanji(el.dataset.char); }
       });
     });
+    container.querySelector('[data-play]')?.addEventListener('click', () => speakJapanese(primaryReading));
     container.querySelector('[data-copy="kanji"]')?.addEventListener('click', () => copyText(primaryKanji, '漢字'));
     container.querySelector('[data-copy="reading"]').addEventListener('click', () => copyText(primaryReading, '読み'));
     container.querySelector('[data-copy="meaning"]').addEventListener('click', () => copyText(gloss, '意味'));
@@ -370,12 +433,12 @@
     const starBtn = container.querySelector('#btn-star');
     starBtn.addEventListener('click', () => {
       if (notepad.isSaved(seq, shard)) {
-        notepad.remove(seq, shard);
+        if (!notepad.remove(seq, shard)) { toast(NOT_SAVED_MESSAGE); return; }
         starBtn.classList.remove('active');
         starBtn.innerHTML = '&#9734;';
         toast('ノートから削除しました');
       } else {
-        notepad.save({ seq, shard, kanji: primaryKanji, reading: primaryReading, gloss }, []);
+        if (!notepad.save(word, [])) { toast(NOT_SAVED_MESSAGE); return; }
         starBtn.classList.add('active');
         starBtn.innerHTML = '&#9733;';
         toast('ノートに保存しました');
@@ -384,7 +447,7 @@
     });
 
     renderTagEditor(seq, shard);
-    renderConjugation(entry, primaryReading, primaryKanji);
+    renderConjugation(entry, primaryReading, kanaFirst ? null : primaryKanji);
     await renderEntrySentences(seq, primaryKanji);
   }
 
@@ -393,6 +456,11 @@
     // supplementary-plane kanji like 𠮟 (U+20B9F, the headword of 𠮟る) are
     // still recognized as clickable/kanji-detail-eligible characters.
     return /\p{Script=Han}/u.test(c);
+  }
+
+  // The iteration marks and 〇 are Script=Han too, but KANJIDIC2 has nothing on them.
+  function hasKanjiPage(c) {
+    return isKanjiChar(c) && !'々〻〇'.includes(c);
   }
 
   // True if `word` occurs in `jp` with a kanji "word boundary" on both
@@ -421,30 +489,33 @@
     const chips = (record.tags || []).map((t) => `<span class="tag-chip" data-tag="${escapeHtml(t)}">${escapeHtml(t)}<button type="button" data-remove-tag="${escapeHtml(t)}">&times;</button></span>`).join('');
     el.innerHTML = `${chips}<input type="text" class="tag-input" placeholder="+ タグ tag" id="new-tag-input">`;
     el.querySelectorAll('[data-remove-tag]').forEach((b) => {
-      b.addEventListener('click', () => { notepad.removeTag(seq, shard, b.dataset.removeTag); renderTagEditor(seq, shard); });
+      b.addEventListener('click', () => {
+        if (!notepad.removeTag(seq, shard, b.dataset.removeTag)) toast(NOT_SAVED_MESSAGE);
+        renderTagEditor(seq, shard);
+      });
     });
     const input = el.querySelector('#new-tag-input');
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && input.value.trim()) {
-        notepad.addTag(seq, shard, input.value.trim());
-        renderTagEditor(seq, shard);
-      }
+      if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
+      if (!notepad.addTag(seq, shard, input.value.trim())) { toast(NOT_SAVED_MESSAGE); return; }
+      renderTagEditor(seq, shard);
+      document.getElementById('new-tag-input').focus(); // ready for another one
     });
   }
 
   function renderConjugation(entry, reading, kanji) {
     const el = document.getElementById('conj-container');
     const allPos = [...new Set(entry.s.flatMap((s) => s.pos))];
-    const forms = Conjugator.conjugate(reading, kanji, allPos);
-    if (!forms) { el.innerHTML = ''; return; }
-    const rows = forms.filter((f) => f.id !== 'dict').map((f) => `
+    const tables = Conjugator.conjugateAll(reading, kanji, allPos);
+    if (!tables.length) { el.innerHTML = ''; return; }
+    const tablesHtml = tables.map((forms) => `<table class="conj-table"><tbody>${forms.filter((f) => f.id !== 'dict').map((f) => `
       <tr><td class="conj-label">${f.ja}<br>${f.en}</td><td>${escapeHtml(f.kanji || f.kana)}</td></tr>
-    `).join('');
+    `).join('')}</tbody></table>`).join('');
     const openAttr = settings.get().showConjugationByDefault ? ' open' : '';
     el.innerHTML = `
       <details class="conj-section"${openAttr}>
         <summary>活用形を見る Show conjugations</summary>
-        <table class="conj-table"><tbody>${rows}</tbody></table>
+        ${tablesHtml}
       </details>
     `;
   }
@@ -463,21 +534,26 @@
       return;
     }
     if (nav !== navigation) return;
-    viewHistory.record({ kind: 'kanji', char });
 
     if (!info) {
       container.innerHTML = `<div class="kanji-header"><span class="kanji-glyph">${escapeHtml(char)}</span></div><p class="empty-state">この文字のデータはありません<span>No KANJIDIC2 data for this character</span></p>`;
       return;
     }
 
+    viewHistory.record({ kind: 'kanji', char });
+
+    // KANJIDIC2's grades: 1-6 are school years, 8 is the rest of the jōyō kanji,
+    // 9 and 10 are for use in names. The JLPT had levels 4 (easiest) to 1 then.
     const stats = [];
     if (info.strokes) stats.push(`${info.strokes}画 strokes`);
-    if (info.grade) stats.push(`grade ${info.grade}`);
-    if (info.jlpt_old) stats.push(`JLPT N${info.jlpt_old} (old)`);
+    if (info.grade && info.grade <= 6) stats.push(`小学${info.grade}年 grade ${info.grade}`);
+    if (info.grade === 8) stats.push('中学以上 secondary school');
+    if (info.grade > 8) stats.push('人名用 for names');
+    if (info.jlpt_old) stats.push(`旧JLPT ${info.jlpt_old}級 old level ${info.jlpt_old}`);
     if (info.freq) stats.push(`freq #${info.freq}`);
-    stats.push(info.jouyo ? '常用 jōyō' : '非常用 non-jōyō');
+    if (!(info.grade >= 8)) stats.push(info.jouyo ? '常用 jōyō' : '非常用 non-jōyō');
 
-    const radicalsHtml = (info.radicals || []).map((r) => `<button type="button" class="radical-chip" data-radical="${escapeHtml(r)}">${escapeHtml(r)}</button>`).join('');
+    const radicalsHtml = (info.radicals || []).map((r) => `<button type="button" class="radical-chip" data-radical="${escapeHtml(r)}">${escapeHtml(RadicalPicker.label(r))}</button>`).join('');
 
     container.innerHTML = `
       <div class="kanji-header">
@@ -773,6 +849,7 @@
 
   // ============================= Radicals view =============================
 
+  const MAX_MATCHES = 300; // shown; 口 alone has 2836
   let selectedRadicals = [];
 
   async function renderRadicalsView(nav) {
@@ -785,10 +862,10 @@
       return;
     }
     if (nav !== navigation) return;
-    const groups = RadicalPicker.groupByStroke(radicals);
+    const groups = RadicalPicker.groupByStroke(RadicalPicker.pickable(radicals));
 
     if (pendingRadicalChar) {
-      if (!selectedRadicals.includes(pendingRadicalChar)) selectedRadicals.push(pendingRadicalChar);
+      selectedRadicals = [pendingRadicalChar];
       pendingRadicalChar = null;
     }
 
@@ -803,8 +880,9 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'radical-btn' + (selectedRadicals.includes(r.char) ? ' selected' : '');
-        btn.textContent = r.char;
-        btn.title = r.readings.length ? `${r.name} (${r.readings.join(', ')})` : r.name;
+        btn.textContent = r.label;
+        btn.dataset.radical = r.char;
+        btn.title = r.title;
         btn.addEventListener('click', () => toggleRadical(r.char, radicals));
         row.appendChild(btn);
       }
@@ -822,7 +900,7 @@
     if (i >= 0) selectedRadicals.splice(i, 1);
     else selectedRadicals.push(char);
     document.querySelectorAll('#radical-picker .radical-btn').forEach((b) => {
-      b.classList.toggle('selected', selectedRadicals.includes(b.textContent));
+      b.classList.toggle('selected', selectedRadicals.includes(b.dataset.radical));
     });
     renderSelectedRadicals(radicals);
     updateRadicalResults(radicals);
@@ -831,7 +909,7 @@
   function renderSelectedRadicals(radicals) {
     const el = document.getElementById('radical-selected');
     if (!selectedRadicals.length) { el.innerHTML = '<span class="conj-note">部首が選択されていません Select radicals below</span>'; return; }
-    el.innerHTML = selectedRadicals.map((c) => `<button type="button" class="radical-btn selected" data-remove="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('');
+    el.innerHTML = selectedRadicals.map((c) => `<button type="button" class="radical-btn selected" data-remove="${escapeHtml(c)}">${escapeHtml(RadicalPicker.label(c))}</button>`).join('');
     el.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => toggleRadical(b.dataset.remove, radicals)));
   }
 
@@ -842,12 +920,14 @@
     // Grey out radicals that would leave no kanji if added to the selection.
     const combinable = RadicalPicker.combinable(radicals, selectedRadicals);
     document.querySelectorAll('#radical-picker .radical-btn').forEach((b) => {
-      b.disabled = !combinable.has(b.textContent) && !selectedRadicals.includes(b.textContent);
+      b.disabled = !combinable.has(b.dataset.radical) && !selectedRadicals.includes(b.dataset.radical);
     });
+    document.getElementById('radical-panel').classList.toggle('active', selectedRadicals.length > 0);
     heading.classList.toggle('hidden', matches.length === 0);
+    heading.querySelector('span').textContent = `${matches.length > MAX_MATCHES ? `first ${MAX_MATCHES} of ` : ''}${matches.length} matching kanji`;
     results.innerHTML = '';
     const frag = document.createDocumentFragment();
-    for (const k of matches.slice(0, 300)) {
+    for (const k of matches.slice(0, MAX_MATCHES)) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = k;
@@ -863,6 +943,8 @@
 
   function renderNotepadView() {
     const tags = notepad.allTags();
+    // The tag may have been removed from its last word since.
+    if (!tags.includes(activeTagFilter)) activeTagFilter = null;
     const tagEl = document.getElementById('notepad-tags');
     tagEl.innerHTML = tags.map((t) => `<button type="button" class="${t === activeTagFilter ? 'active' : ''}" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join('');
     tagEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
@@ -880,7 +962,7 @@
     const frag = document.createDocumentFragment();
     for (const e of entries) {
       frag.appendChild(renderResultCard(
-        { kanji: e.kanji, reading: e.reading, gloss: e.gloss, common: false, pos: null },
+        { kanji: e.kanji, reading: e.reading, gloss: e.gloss, common: false, pos: null, kanaFirst: e.kanaFirst },
         () => navigateEntry(e.shard, e.seq),
       ));
     }
@@ -896,7 +978,8 @@
       `JED Notepad -- ${entries.length} word${entries.length === 1 ? '' : 's'}`,
       '',
       ...entries.map((e) => {
-        const head = e.kanji ? `${e.kanji} (${e.reading})` : e.reading;
+        const [main, other] = e.kanaFirst ? [e.reading, e.kanji] : [e.kanji, e.reading];
+        const head = e.kanji ? `${main} (${other})` : e.reading;
         const tagStr = e.tags && e.tags.length ? `  [${e.tags.join(', ')}]` : '';
         return `${head} - ${e.gloss}${tagStr}`;
       }),
@@ -938,7 +1021,7 @@
         frag.appendChild(btn);
       } else {
         frag.appendChild(renderResultCard(
-          { kanji: e.kanji, reading: e.reading, gloss: e.gloss, common: false, pos: null },
+          { kanji: e.kanji, reading: e.reading, gloss: e.gloss, common: false, pos: null, kanaFirst: e.kanaFirst },
           () => navigateEntry(e.shard, e.seq),
         ));
       }

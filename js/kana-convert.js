@@ -13,6 +13,25 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  // Kunrei-shiki spellings, which are also how romaji is typed on a Japanese
+  // keyboard. The ported table is Hepburn; it reads tu/du as トウ/ドウ.
+  const KEYBOARD = {
+    si: 'し', hu: 'ふ', tu: 'つ', zi: 'じ', du: 'づ',
+    sya: 'しゃ', syu: 'しゅ', syo: 'しょ', tya: 'ちゃ', tyu: 'ちゅ', tyo: 'ちょ', cya: 'ちゃ', cyu: 'ちゅ', cyo: 'ちょ',
+    zya: 'じゃ', zyu: 'じゅ', zyo: 'じょ', jya: 'じゃ', jyu: 'じゅ', jyo: 'じょ',
+  };
+  // Whether romaji is spelled that way, ti/di included. Such text is more often
+  // an English word ("site", "human", "sin") than Hepburn is.
+  function isKeyboardStyle(romaji) {
+    return /si|tu|du|[tdz]i|[stzcj]y|(^|[^sc])hu/.test(romaji);
+  }
+
+  // ti/di are ティ/ディ in loanwords (pa-ti-) but ち/ぢ on a Japanese keyboard,
+  // which only a look at the dictionary can tell. This gives the second reading.
+  function keyboardTi(romaji) {
+    return romaji.replace(/ti/g, 'chi').replace(/di/g, 'ji');
+  }
+
   function isConsonant(ch) {
     return /[bcdfghjklmpqrstvwxyz]/.test(ch);
   }
@@ -35,6 +54,7 @@
       const kana = map.get(canonical);
       if (kana) map.set(alt, kana);
     }
+    for (const [romaji, kana] of Object.entries(KEYBOARD)) map.set(romaji, kana);
     const sortedKeys = [...map.keys()].sort((a, b) => b.length - a.length);
     return { map, sortedKeys };
   }
@@ -114,5 +134,5 @@
     return cachedTable;
   }
 
-  return { buildTable, toHiragana, toHiraganaChars, toKatakana, load };
+  return { buildTable, toHiragana, toHiraganaChars, toKatakana, isKeyboardStyle, keyboardTi, load };
 });

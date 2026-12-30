@@ -23,13 +23,23 @@
   // Common continuations of a form: [form id, ending to drop, what follows].
   const CONTINUATIONS = [
     ['te', '', ['いる', 'います', 'いた', 'いました', 'いない', 'いません', 'いて', 'る', 'ます', 'た', 'ない',
-      'ください', 'しまう', 'しまった', 'みる', 'みた', 'おく', 'くれる', 'もらう', 'は', 'も', 'から']],
-    ['masu', 'ます', ['たい', 'たかった', 'たくない', 'たくて', 'ながら', 'なさい', 'ましょう', 'すぎる', 'すぎた',
-      'そう', 'やすい', 'にくい', 'に']],
-    ['nai', 'ない', ['なければ', 'なくて', 'ないで', 'なきゃ', 'なくちゃ', 'ず', 'ずに']],
-    ['ta', '', ['り']],
+      'おります', 'ください', 'しまう', 'しまった', 'みる', 'みた', 'おく', 'くれる', 'もらう', 'は', 'も', 'から']],
+    ['te', 'て', ['ちゃう', 'ちゃった', 'ちゃって', 'とく', 'といた', 'といて']],
+    ['te', 'で', ['じゃう', 'じゃった', 'じゃって', 'どく', 'どいた', 'どいて']],
+    ['masu', 'ます', ['たい', 'たいです', 'たかった', 'たくない', 'たくて', 'たがる', 'ながら', 'なさい', 'ましょう', 'ませんか',
+      'すぎる', 'すぎた', 'すぎて', '過ぎる', '過ぎた', '過ぎて', 'そう', 'やすい', 'にくい', '方', 'かた', 'に']],
+    ['nai', 'ない', ['なければ', 'なければならない', 'なければなりません', 'なければいけない', 'なければいけません', 'なくて',
+      'なくてはいけない', 'なくてはいけません', 'なくてもいい', 'なくてもいいです', 'ないで', 'ないでください', 'ないと',
+      'なきゃ', 'なくちゃ', 'ず', 'ずに', 'ん', 'ぬ']],
+    ['ta', '', ['り', 'ことがある', 'ことがあります', 'ことがない', 'ことがありません']],
+    ['kunai', 'くない', ['くないです', 'くありません', 'くなる', 'くなった', 'くなって', 'さ', 'そう', 'すぎる', 'すぎた']],
+    ['katta', '', ['です']],
     ['da', 'だ', ['な']],
+    ['janai', 'じゃない', ['じゃありません', 'ではない', 'ではありません']],
   ];
+  // Colloquial short forms that the conjugation table doesn't list: 食べれる for
+  // 食べられる, 書かされる for 書かせられる.
+  const SHORTENED = [['potential', 'られる', 'れる', /^v[1k]$/], ['causativePassive', 'せられる', 'される', /^v5(?!s)/]];
 
   // These forms are ichidan verbs themselves: 食べられる -> 食べられなかった.
   const VERBAL = ['potential', 'passive', 'causative', 'causativePassive'];
@@ -50,13 +60,19 @@
     function addForms(forms, spelling, ending, pos, prefix) {
       for (const f of forms) {
         const text = f[spelling].slice(STEM.length);
+        if (f.id === 'dict' && prefix) continue; // 食べられる itself: added as a form of 食べる
         // Only differs from the headword for nouns: 勉強する is listed as 勉強.
         const label = f.id === 'dict' ? `〜${text}` : prefix + f.en;
         add(text, ending, pos, label);
         for (const [id, drop, tails] of CONTINUATIONS) {
           if (f.id !== id || !text.endsWith(drop)) continue;
           const base = text.slice(0, text.length - drop.length);
-          for (const tail of tails) add(base + tail, ending, pos, `${prefix}〜${id === 'te' ? text.slice(-1) : ''}${tail}`);
+          for (const tail of tails) {
+            // する is irregular here: せず, not しず (and せん/せぬ look too much like other words).
+            if (pos.startsWith('vs') && /^[んぬ]/.test(tail)) continue;
+            const stem = pos.startsWith('vs') && tail.startsWith('ず') ? base.replace(/し$/, 'せ') : base;
+            add(stem + tail, ending, pos, `${prefix}〜${id === 'te' && !drop ? text.slice(-1) : ''}${tail}`);
+          }
         }
         if (!prefix && VERBAL.includes(f.id)) {
           addForms(Conjugator.conjugate(f[spelling], null, ['v1']), 'kana', ending, pos, `${f.en}, `);
@@ -66,6 +82,10 @@
 
     for (const [pos, kanaEnding, kanjiEnding] of CLASSES) {
       const forms = Conjugator.conjugate(STEM + kanaEnding, STEM + (kanjiEnding || kanaEnding), [pos]);
+      for (const [id, full, short, classes] of SHORTENED) {
+        const form = classes.test(pos) && forms.find((f) => f.id === id);
+        if (form) forms.push({ ...form, kana: form.kana.replace(full, short), kanji: form.kanji.replace(full, short) });
+      }
       addForms(forms, 'kana', kanaEnding, pos, '');
       if (kanjiEnding) addForms(forms, 'kanji', kanjiEnding, pos, '');
     }
@@ -82,6 +102,8 @@
       longest = Math.max(...[...rules.keys()].map((k) => k.length));
     }
     const out = [];
+    // きん, いぬ, あさ: as short as this, it is a word of its own.
+    if (word.length < 3 && /[んぬさ]$/.test(word)) return out;
     for (let n = Math.min(longest, word.length); n > 0; n--) {
       const stem = word.slice(0, word.length - n);
       for (const { ending, pos, label } of rules.get(word.slice(-n)) || []) {

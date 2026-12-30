@@ -18,6 +18,45 @@ this file is the single source of truth for the app version.
   表, 挿 and 随 are split correctly. No two components of a kanji share a color.
 - 剝 and 𠮟 list their radicals and can be found with the radical picker.
 
+## [2026-12-30.1]
+
+### Added
+- A search with one to four kanji shows them above the words, with a link to
+  their pages (海: かい / うみ · sea, ocean).
+- Tap the reading on an entry page to hear the word.
+- More inflected forms are recognized: 食べちゃった, 行かなければならない, 食べれる,
+  書かされる, 高くありません, 寒くなった, 読みたいです.
+- Romaji as typed on a Japanese keyboard (`syasin`, `tukue`, `tyotto`) and with
+  long vowel marks (`obāsan`, `ōkii`).
+- Words that are both する verbs and な-adjectives (安心) show both conjugations.
+
+### Changed
+- Words that are usually written in kana are shown in kana first, with the kanji
+  next to it: これ 此れ, コーヒー 珈琲. Not when you search by the kanji.
+- Of several words with the same reading or spelling, the most used comes first:
+  `sensei` gives 先生 (was 先制), `miru` 見る, 人 ひと, 下手 へた.
+- Example words on kanji pages are the most used ones (学: 学校, 大学, 学ぶ), and nearly
+  every reading in common use has one.
+- Radical picker: the matching kanji and their number are above the radicals and
+  stay in view while you scroll.
+- Kanji pages say what the grade and old JLPT level mean: 小学2年 grade 2,
+  中学以上 secondary school, 人名用 for names, 旧JLPT 4級.
+
+### Fixed
+- Punctuation made a search fail: `what?`, 食べた。, 「食べる」.
+- Radicals that were dead buttons (氵, 亻, 扌, 艹, 忄) work, and kanji pages list them
+  instead of a kanji containing them (海 had 汁).
+- A tap on a radical of a kanji page starts a new selection.
+- New results appeared off screen when the page was scrolled down.
+- An update that fails halfway can no longer break the installed app offline, and
+  words looked up before an update stay available offline after it.
+- With site data blocked in the browser the app didn't start. When a word or tag
+  can't be saved, it says so.
+- Notepad looked empty after removing the last use of the tag it was filtered by.
+- Enter that accepts a Japanese input conversion no longer saves the unfinished
+  tag, and the field is ready for the next tag.
+- 々 was a link to an empty kanji page.
+
 ## [2026-12-24.1]
 
 ### Added

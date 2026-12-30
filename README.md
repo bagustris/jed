@@ -17,13 +17,16 @@ app is built fresh from openly-licensed dictionary sources — see
 - **Search** — kana, kanji, romaji, or English in one box, detected from what
   you type. Romaji is converted to hiragana (`taberu` → `たべる`) using
   conversion tables ported from JED's own bundled data, and finds katakana
-  words too (`koohii` → コーヒー). English takes several words (`look for`).
+  words too (`koohii` → コーヒー). Keyboard spellings (`syasin`) and long vowel
+  marks (`ōkii`) work as well. English takes several words (`look for`).
   **Inflected forms** lead to their dictionary form (`食べました`,
-  `tabemashita` → 食べる), and small typos are tolerated.
-- **Entry detail** — all kanji/reading forms, every sense with its
-  part-of-speech, copy-to-clipboard buttons (kanji/reading/meaning, a
-  feature JED's own changelog specifically added), and a **notepad star with
-  free-text tags**.
+  `tabemashita`, `食べちゃった` → 食べる), and small typos are tolerated. The most
+  used words come first, words usually written in kana are shown that way (これ,
+  not 此れ), and the kanji you typed link to their own pages.
+- **Entry detail** — all kanji/reading forms, a tap on the reading to hear it,
+  every sense with its part-of-speech, copy-to-clipboard buttons
+  (kanji/reading/meaning, a feature JED's own changelog specifically added),
+  and a **notepad star with free-text tags**.
 - **Conjugation** — for any verb or i-/na-adjective entry, an expandable
   table of ます, ない, た, て, potential, passive, causative, volitional,
   conditional, and imperative forms, generated from the word's actual

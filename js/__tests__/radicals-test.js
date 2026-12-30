@@ -1,7 +1,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { groupByStroke, intersectKanji, combinable } = require('../radicals.js');
+const { groupByStroke, intersectKanji, combinable, label, pickable } = require('../radicals.js');
 
 const radicals = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/radicals.json'), 'utf8'));
 
@@ -32,6 +32,18 @@ ok('intersection of 言+五 contains 語', both.includes('語'));
   ok('combinable agrees with intersectKanji', radicals.every((r) => (
     usable.has(r.char) === radicals.some((x) => x.char === r.char && x.kanji.some((k) => both.includes(k))))));
   ok('nothing selected: only radicals without any kanji are left out', !combinable(radicals, []).has(radicals.find((r) => !r.kanji.length).char));
+}
+
+// What the picker shows: 氵 for the 汁 that RADKFILE files its kanji under.
+{
+  const shown = pickable(radicals);
+  const water = shown.find((r) => r.label === '氵');
+  ok('氵 finds 海', water && intersectKanji(radicals, [water.char]).includes('海') && water.title === 'water (さんずい)');
+  ok('every stand-in has kanji of its own to stand for', shown.filter((r) => r.label !== r.char).length === 22);
+  ok('no radical is dead', shown.every((r) => r.kanji.length));
+  ok('no label occurs twice', new Set(shown.map((r) => r.label)).size === shown.length);
+  ok('nothing with kanji is left out', new Set(shown.map((r) => r.char)).size === new Set(radicals.filter((r) => r.kanji.length).map((r) => r.char)).size);
+  ok('label', label('汁') === '氵' && label('言') === '言');
 }
 
 // Every radical chip on a kanji page links into the picker, so must exist there.
