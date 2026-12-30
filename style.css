@@ -14,6 +14,8 @@
   --kanji-part-2: #7d4fa8;
   --kanji-part-3: #16806f;
   --kanji-part-4: #a85a0c;
+  --kanji-part-5: #b0357f;
+  --kanji-part-6: #6b6600;
 }
 
 :root[data-theme="dark"] {
@@ -26,6 +28,8 @@
   --kanji-part-2: #b992d9;
   --kanji-part-3: #4fc9b0;
   --kanji-part-4: #e0985a;
+  --kanji-part-5: #f08cc4;
+  --kanji-part-6: #d3c94e;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -39,6 +43,8 @@
     --kanji-part-2: #b992d9;
     --kanji-part-3: #4fc9b0;
     --kanji-part-4: #e0985a;
+    --kanji-part-5: #f08cc4;
+    --kanji-part-6: #d3c94e;
   }
 }
 

@@ -714,7 +714,7 @@
     const svg = el.querySelector('svg');
     svg.style.color = 'var(--accent)';
     svg.style.cursor = 'pointer';
-    const parts = kanjiComponentParts(svg);
+    const parts = kanjiComponentParts(svg, char);
     if (parts.length >= 2) {
       colorizeComponents(parts);
       el.querySelector('.stroke-order-controls').before(renderComponentLegend(parts));
@@ -732,10 +732,21 @@
   // KanjiVG nests groups down to single strokes; only the direct children of
   // the whole-character group are the components a learner would name. This is
   // a different decomposition from the KRADFILE radicals shown further up.
-  // Ported from kanji-drill, like the coloring and dots below.
-  function kanjiComponentParts(svg) {
+  // Ported from kanji-drill, like the coloring and dots below. Kanji that
+  // KanjiVG doesn't split completely are listed in js/components.js.
+  function kanjiComponentParts(svg, char) {
     const root = svg.querySelector('[id^="kvg:StrokePaths"]')?.firstElementChild;
     if (!root) return [];
+    const split = Components.splitOf(char);
+    if (split) {
+      const paths = root.querySelectorAll('path');
+      const groups = [...root.querySelectorAll('g')];
+      return split.map(({ label, strokes }) => ({
+        label,
+        nodes: strokes.map((n) => paths[n - 1]),
+        original: groups.find((g) => g.getAttribute('kvg:element') === label)?.getAttribute('kvg:original'),
+      }));
+    }
     // Looks through groups without a label, e.g. around the right half of 術's 行.
     const labelledGroups = (node) => [...node.children]
       .filter((c) => c.tagName.toLowerCase() === 'g')
@@ -755,7 +766,7 @@
       const existing = number
         && parts.find((p) => p.label === label && p.nodes.every((n) => partNumber(n) < number));
       if (existing) existing.nodes.push(node);
-      else parts.push({ label, nodes: [node] });
+      else parts.push({ label, nodes: [node], original: node.getAttribute('kvg:original') });
     };
     labelledGroups(root).forEach(add);
     // Some kanji (斗, 年) have strokes outside every component. A breakdown that
@@ -765,13 +776,14 @@
     return covered === root.querySelectorAll('path').length ? parts : [];
   }
 
-  // Only three jōyō kanji (器, 寝, 鬱) have more than four; there colors repeat.
-  function componentColor(index) { return `var(--kanji-part-${(index % 4) + 1})`; }
+  // Six colors: no jōyō kanji has more components than that (鬱).
+  function componentColor(index) { return `var(--kanji-part-${(index % 6) + 1})`; }
 
   function colorizeComponents(parts) {
     parts.forEach((part, i) => {
       for (const node of part.nodes) {
-        node.querySelectorAll('path').forEach((path) => { path.style.stroke = componentColor(i); });
+        const paths = node.tagName.toLowerCase() === 'path' ? [node] : node.querySelectorAll('path');
+        paths.forEach((path) => { path.style.stroke = componentColor(i); });
       }
     });
   }
@@ -791,7 +803,7 @@
   // A failed request says nothing about the data, so it must not fall through.
   async function linkComponent(link, part) {
     try {
-      for (const char of [part.label, part.nodes[0].getAttribute('kvg:original')]) {
+      for (const char of [part.label, part.original]) {
         if (char && isKanjiChar(char) && await DataStore.kanjiInfo(char)) {
           link.href = `#/kanji/${encodeURIComponent(char)}`;
           return;

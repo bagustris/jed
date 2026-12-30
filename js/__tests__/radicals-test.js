@@ -50,9 +50,15 @@ ok('intersection of 言+五 contains 語', both.includes('語'));
 {
   const dir = path.join(__dirname, '../../data/kanji');
   const known = new Set(radicals.map((r) => r.char));
-  const missing = new Set(fs.readdirSync(dir).flatMap((f) => (
-    Object.values(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))).flatMap((k) => k.radicals))).filter((r) => !known.has(r)));
+  const kanji = fs.readdirSync(dir).flatMap((f) => Object.entries(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))));
+  const missing = new Set(kanji.flatMap(([, k]) => k.radicals).filter((r) => !known.has(r)));
   ok(`all kanji components are in the picker (missing: ${[...missing]})`, missing.size === 0);
+  const bare = kanji.filter(([, k]) => k.jouyo && !k.radicals.length).map(([char]) => char);
+  ok(`every jōyō kanji has radicals (missing: ${bare})`, bare.length === 0);
+  for (const char of ['剝', '𠮟']) {
+    const own = kanji.find(([c]) => c === char)[1].radicals;
+    ok(`the picker finds ${char} by its radicals`, own.length > 0 && intersectKanji(radicals, own).includes(char));
+  }
 }
 
 console.log(`radicals: ${pass} passed, ${fail} failed`);

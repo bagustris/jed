@@ -18,9 +18,6 @@ from _words import write_words
 
 SCRATCH = sys.argv[1] if len(sys.argv) > 1 else "/tmp/jed-build"
 
-APK_KANA = "/tmp/jed/extracted/com/umibouzu/japanese/kana"
-APK_RADICALS = "/tmp/jed/extracted/com/umibouzu/japanese/radicals/radicals.dat"
-
 
 # ------------------------------------------------------------- word data --
 
@@ -54,6 +51,10 @@ def build_words():
 
 
 # ------------------------------------------------------------ kanji data --
+
+# Jōyō kanji that KRADFILE/RADKFILE only have under their JIS X 0208 form.
+KRAD_VARIANT = {"剝": "剥", "𠮟": "叱"}
+
 
 def build_kanji():
     kanjidic_path = find_one(SCRATCH, "kanjidic2-en-*.json")
@@ -97,7 +98,7 @@ def build_kanji():
             "meanings": meanings,
             "readings_on": on,
             "readings_kun": kun,
-            "radicals": krad.get(c["literal"], []),
+            "radicals": krad.get(c["literal"]) or krad.get(KRAD_VARIANT.get(c["literal"]), []),
             "jouyo": jouyo,
         }
 
@@ -109,123 +110,25 @@ def build_kanji():
 
 # --------------------------------------------------------------- radicals --
 
-def parse_radicals_dat():
-    entries = []
-    skipped = []
-    with open(APK_RADICALS, encoding="utf-8") as f:
-        for lineno, line in enumerate(f, 1):
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            num, cp, variant_cp, strokes, name, reading = line.split(";")
-            try:
-                cp_int = int(cp, 16)
-                variant_int = int(variant_cp, 16) if variant_cp != cp else None
-                if 0xD800 <= cp_int <= 0xDFFF or (variant_int is not None and 0xD800 <= variant_int <= 0xDFFF):
-                    raise ValueError("lone surrogate")
-                char = chr(cp_int)
-                variant = chr(variant_int) if variant_int is not None else None
-            except ValueError:
-                # source data has one corrupted row (line 76, flagged "[?]"
-                # by JED's own author with a lone UTF-16 surrogate half) --
-                # not a valid Kangxi radical (number 0), skip it.
-                skipped.append(lineno)
-                continue
-            entries.append({
-                "number": int(num),
-                "char": char,
-                "variant": variant,
-                "strokes": int(strokes),
-                "name": name,
-                "readings": [r.strip() for r in reading.split(",")],
-            })
-    if skipped:
-        print(f"radicals.dat: skipped {len(skipped)} corrupted row(s) at line(s) {skipped}")
-    return entries
-
-
 def build_radicals():
+    """Refresh which kanji each radical in data/radicals.json has. The rest of
+    that file (names, stroke counts, readings) is fixed and kept as it is."""
     radkfile_path = find_one(SCRATCH, "radkfile-*.json")
     with open(radkfile_path, encoding="utf-8") as f:
         radk = json.load(f)["radicals"]
 
-    entries = parse_radicals_dat()
-    out = []
+    path = os.path.join(DATA, "radicals.json")
+    with open(path, encoding="utf-8") as f:
+        radicals = json.load(f)
     unmatched = 0
-    for e in entries:
-        radk_entry = radk.get(e["char"])
-        if radk_entry is None and e["variant"]:
-            radk_entry = radk.get(e["variant"])
-        kanji_list = radk_entry["kanji"] if radk_entry else None
-        if kanji_list is None:
-            unmatched += 1
-            kanji_list = []
-        out.append({**e, "kanji": kanji_list})
+    for r in radicals:
+        entry = radk.get(r["char"]) or radk.get(r["variant"])
+        unmatched += entry is None
+        kanji = entry["kanji"] if entry else []
+        r["kanji"] = kanji + [k for k, form in KRAD_VARIANT.items() if form in kanji and k not in kanji]
 
-    # KRADFILE's stand-in for the 𠂉 at the top of 気/毎/年, missing from the
-    # APK's table: without it that chip on a kanji page leads nowhere.
-    if not any(e["char"] == "乞" for e in out):
-        out.append({"number": 0, "char": "乞", "variant": None, "strokes": 2,
-                    "name": "𠂉 component", "readings": [], "kanji": radk["乞"]["kanji"]})
-
-    size = dump(os.path.join(DATA, "radicals.json"), out)
-    print(f"radicals.json: {len(out)} entries, {unmatched} unmatched against RADKFILE, {size/1e6:.2f} MB")
-
-
-# ------------------------------------------------------------- kana data --
-
-def parse_dakuten_file(path):
-    out = {}
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            out[k] = v
-    return out
-
-
-def parse_strict_kana(path):
-    rows = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            cells = [c.strip() for c in line.strip("|").split("|")]
-            for cell in cells:
-                cell = cell.strip()
-                if not cell or cell.startswith("#"):
-                    continue
-                parts = cell.split(";")
-                if len(parts) != 3:
-                    continue
-                hira, kata, romaji = parts
-                if not (hira or kata or romaji):
-                    continue
-                rows.append({"hiragana": hira or None, "katakana": kata or None, "romaji": romaji})
-    return rows
-
-
-def build_kana():
-    romaji_to_kana = parse_strict_kana(os.path.join(APK_KANA, "strict_kana.dat"))
-    dakuten = parse_dakuten_file(os.path.join(APK_KANA, "dakuten.dat"))
-    handakuten = parse_dakuten_file(os.path.join(APK_KANA, "handakuten.dat"))
-    alternate_romaji = parse_dakuten_file(os.path.join(APK_KANA, "translation.dat"))
-
-    out = {
-        "romajiToKana": romaji_to_kana,
-        "dakuten": dakuten,
-        "handakuten": handakuten,
-        "alternateRomaji": alternate_romaji,
-    }
-    p = os.path.join(DATA, "kana-romaji.json")
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=2)
-    print(f"kana-romaji.json: {len(romaji_to_kana)} kana rows, {len(dakuten)} dakuten, "
-          f"{len(handakuten)} handakuten, {len(alternate_romaji)} alt-romaji, "
-          f"{os.path.getsize(p)/1e3:.1f} KB")
+    size = dump(path, radicals)
+    print(f"radicals.json: {len(radicals)} entries, {unmatched} unmatched against RADKFILE, {size/1e6:.2f} MB")
 
 
 # ------------------------------------------------------------- kanjivg --
@@ -265,6 +168,5 @@ if __name__ == "__main__":
     build_words()
     jouyo = build_kanji()
     build_radicals()
-    build_kana()
     build_kanjivg(jouyo)
     stamp_data_version()

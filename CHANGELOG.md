@@ -11,6 +11,13 @@ day. They are stamped automatically on push to `main` (see
 The version shown in Settings → About is read from the latest entry below, so
 this file is the single source of truth for the app version.
 
+## [Unreleased]
+
+### Fixed
+- Stroke order diagram: 135 more kanji (右, 直, 北, 無) show their components, and
+  表, 挿 and 随 are split correctly. No two components of a kanji share a color.
+- 剝 and 𠮟 list their radicals and can be found with the radical picker.
+
 ## [2026-12-30.1]
 
 ### Added
