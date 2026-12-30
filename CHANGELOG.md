@@ -11,7 +11,7 @@ day. They are stamped automatically on push to `main` (see
 The version shown in Settings → About is read from the latest entry below, so
 this file is the single source of truth for the app version.
 
-## [Unreleased]
+## [2026-12-30.2]
 
 ### Fixed
 - Stroke order diagram: 135 more kanji (右, 直, 北, 無) show their components, and
