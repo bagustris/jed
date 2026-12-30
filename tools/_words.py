@@ -124,7 +124,7 @@ def usage_counter(entries):
         lists = [*own.values(), *read_buckets("sentences/kanji").values()]
     except SystemExit:
         print("no data/sentences/ yet: words are not ranked by use -- run _words.py again after building them")
-        return lambda seq, entry: 0
+        return lambda seq, entry, word=None: 0
     sentences = {s["jp"]: s.get("furigana", ()) for group in lists for s in group}
     counts = count_phrases(sentences)
     # {word: {reading: times}}: the corpus gives readings for ambiguous words.
