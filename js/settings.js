@@ -3,7 +3,11 @@
 // Works in browser (window.SettingsManager) and Node (require, for tests).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.SettingsManager = factory(window.localStorage);
+  else {
+    let storage = null;
+    try { storage = window.localStorage; } catch (e) { /* the browser blocks it for this site */ }
+    root.SettingsManager = factory(storage);
+  }
 })(typeof self !== 'undefined' ? self : this, function (defaultStorage) {
   'use strict';
 
