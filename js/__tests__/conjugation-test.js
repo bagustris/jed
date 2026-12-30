@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { conjugate } = require('../conjugation.js');
+const { conjugate, conjugateAll } = require('../conjugation.js');
 
 let pass = 0, fail = 0;
 function get(forms, id) {
@@ -161,6 +161,16 @@ function eq(desc, got, expected) {
 {
   eq('archaic v2 returns null', conjugate('おぼゆ', null, ['v2y-s']), null);
   eq('noun returns null', conjugate('ほん', '本', ['n']), null);
+}
+
+// する noun and な-adjective at once: both tables
+{
+  const tables = conjugateAll('あんしん', '安心', ['n', 'adj-na', 'vs', 'vi']);
+  eq('安心 has two tables', tables.length, 2);
+  eq('安心する', get(tables[0], 'ta').kanji, '安心した');
+  eq('安心だ', get(tables[1], 'janai').kanji, '安心じゃない');
+  eq('one table otherwise', conjugateAll('たべる', '食べる', ['v1', 'vt']).length, 1);
+  eq('or none', conjugateAll('ほん', '本', ['n']).length, 0);
 }
 
 console.log(`conjugation: ${pass} passed, ${fail} failed`);

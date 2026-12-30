@@ -72,6 +72,28 @@ for (const [dir, bucketOf] of [
   ok(`data/index/kanji: all spellings in the expected bucket (${misplaced.length} misplaced)`, misplaced.length === 0);
 }
 
+// The example words of a kanji: the ones a learner should know first.
+{
+  const words = Object.assign({}, ...fs.readdirSync(path.join(DATA, 'kanji-words')).map((file) => readJSON(`kanji-words/${file}`)));
+  for (const [kanji, expected] of [
+    ['学', '学校 学生 大学'], ['電', '電車 電話 電気'], ['来', '来る 来年 来週'], ['食', '食べる 食事'], ['山', '山 火山'], ['水', '水 水泳'], ['日', '日 日本 今日'],
+    ['語', '語 日本語 英語'], ['女', '女 女の子 彼女'], ['数', '数 数える 数学'], ['風', '風 台風'],
+  ]) {
+    const listed = words[kanji].map((w) => w.k);
+    ok(`example words of ${kanji} include ${expected}, got ${listed}`, expected.split(' ').every((w) => listed.includes(w)));
+  }
+  const common = new Map(), hidden = [];
+  for (const file of fs.readdirSync(path.join(DATA, 'entries'))) {
+    for (const e of readJSON(`entries/${file}`).e) {
+      const main = e.k.find((k) => !(k.tg || []).includes('sK'));
+      if (main) common.set(`${main.t} ${e.id}`, [...e.k, ...e.r].some((f) => f.c));
+      if (main && common.get(`${main.t} ${e.id}`)) common.set(main.t, true);
+    }
+  }
+  for (const w of Object.values(words).flat()) if (common.has(w.k) && !common.get(`${w.k} ${w.seq}`)) hidden.push(w.k);
+  ok(`no uncommon word stands in for a common one with the same spelling (${hidden.slice(0, 5)})`, hidden.length === 0);
+}
+
 assert.strictEqual(D.englishBucket('eat'), 'eat_');
 assert.strictEqual(D.englishBucket('go'), 'go__');
 assert.strictEqual(D.englishBucket('x-ray'), 'x_r_');

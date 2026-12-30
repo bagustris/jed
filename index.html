@@ -51,10 +51,12 @@
 
   <section id="view-radicals" class="view hidden">
     <p class="view-intro">部首を選んで、その部首を含む漢字を絞り込みます。<span>Select radicals to find kanji containing all of them.</span></p>
-    <div id="radical-selected" class="radical-selected"></div>
+    <div id="radical-panel" class="radical-panel">
+      <div id="radical-selected" class="radical-selected"></div>
+      <h3 class="radical-results-heading hidden" id="radical-results-heading">一致する漢字 <span>Matching kanji</span></h3>
+      <div id="radical-results" class="kanji-grid"></div>
+    </div>
     <div id="radical-picker"></div>
-    <h3 class="radical-results-heading hidden" id="radical-results-heading">一致する漢字 <span>Matching kanji</span></h3>
-    <div id="radical-results" class="kanji-grid"></div>
   </section>
 
   <section id="view-notepad" class="view hidden">

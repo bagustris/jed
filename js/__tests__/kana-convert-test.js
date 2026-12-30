@@ -3,7 +3,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { buildTable, toHiragana } = require('../kana-convert.js');
+const { buildTable, toHiragana, isKeyboardStyle, keyboardTi } = require('../kana-convert.js');
 
 const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/kana-romaji.json'), 'utf8'));
 const table = buildTable(data);
@@ -38,6 +38,14 @@ eq('dza', 'じゃ'); eq('wo', 'お');
 eq('sofa', 'そふぁ'); eq('paatii', 'ぱあてぃい'); eq('shefu', 'しぇふ');
 // Hepburn spellings and typed long-vowel marks
 eq('matcha', 'まっちゃ'); eq('shimbun', 'しんぶん'); eq('sammyaku', 'さんみゃく'); eq('ko-hi-', 'こーひー');
+// Kunrei-shiki, or as typed on a Japanese keyboard
+eq('syasin', 'しゃしん'); eq('tukue', 'つくえ'); eq('huyu', 'ふゆ'); eq('tyotto', 'ちょっと'); eq('zyuu', 'じゅう');
+eq('jyanai', 'じゃない'); eq('otya', 'おちゃ'); eq('kutu', 'くつ'); eq('mittu', 'みっつ'); eq('tuduku', 'つづく'); eq('tsudzuku', 'つづく');
+eq(keyboardTi('titi'), 'ちち'); eq(keyboardTi('hanadi'), 'はなじ');
+for (const [word, expected] of [['syasin', true], ['tuku', true], ['huku', true], ['mati', true], ['chuushin', false], ['shuu', false], ['tsutsumu', false]]) {
+  if (isKeyboardStyle(word) === expected) pass++;
+  else { fail++; console.error(`FAIL: isKeyboardStyle(${word}) is not ${expected}`); }
+}
 // mixed / passthrough (already kana, or a character with no romaji mapping)
 eq('ひと', 'ひと'); eq('あka', 'あか');
 // full word examples

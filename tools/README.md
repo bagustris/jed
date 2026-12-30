@@ -6,6 +6,7 @@ python3 build_data.py /tmp/jed-build          # shard + convert into ../data/
 python3 build_sentences.py /tmp/jed-build     # build ../data/sentences/kanji/ (needs build_data.py's data/kanji/ first)
 python3 build_word_sentences.py /tmp/jed-build # build ../data/sentences/word/
 python3 build_furigana.py                     # add a `furigana` field to every sentence in both sentence dirs
+python3 _words.py                             # rank the words again, now by the new sentences
 python3 build_kanji_words.py                  # build ../data/kanji-words/
 ```
 
@@ -39,8 +40,8 @@ for, so `_common.py` and `js/data-loader.js` must agree on these functions
 |---|---|---|
 | `entries/<hex>.json` | `gid // 128` | `e`: full entries, sorted by reading |
 | `index/seq/<hex>.json` | JMdict id % 256 | `s`: id → gid |
-| `index/kana/<kana>.json` | first kana of the folded reading | parallel arrays: `r` folded readings, `g` gids, `f` flags (1 common, 2 primary reading); `p` previews |
-| `index/kanji/<hex>.json` | codepoint % 256 of the first character | `h`: spelling → `[gid * 2 + common]` |
+| `index/kana/<kana>.json` | first kana of the folded reading | parallel arrays: `r` folded readings, `g` gids, `f` flags (1 common, 2 primary reading, the bits above: how much it is used, 0-15); `p` previews |
+| `index/kanji/<hex>.json` | codepoint % 256 of the first character | `h`: spelling → `[gid * 2 + common, ...]`, best first |
 | `index/english/<abc>_.json` | first three letters, padded with `_` (the last `_` avoids `con`/`aux`/`nul`, which Windows can't check out) | `t`: token → `[whole-gloss matches, gid * 2 + common, ...]`, best first; `p` previews |
 | `kanji/`, `kanji-words/`, `sentences/kanji/` | codepoint % 256 | per kanji |
 | `sentences/word/` | JMdict id % 256 | per word |
@@ -60,7 +61,10 @@ for, so `_common.py` and `js/data-loader.js` must agree on these functions
 
 `python3 _words.py` re-derives the chunks and word indexes from the entries
 already in `data/`, without downloads — e.g. after changing how English
-matches are ranked (`rank_glosses()`).
+matches (`rank_glosses()`) or words with the same reading (`usage_counter()`) are
+ranked. The latter counts words in the example sentences, and reads off their
+furigana which word a shared spelling stands for (下手: へた, not したて), so run it
+after the sentences have changed; `build_kanji_words.py` uses the same counts.
 
 ## Notes on the sources
 

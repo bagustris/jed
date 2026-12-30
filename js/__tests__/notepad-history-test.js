@@ -1,4 +1,5 @@
-const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const Notepad = require('../notepad.js');
 const ViewHistory = require('../history.js');
 
@@ -54,14 +55,41 @@ function ok(desc, cond) {
 
 // --- full or blocked storage ---
 {
+  const word = { seq: '1358280', shard: 'た', kanji: '食べる', reading: 'たべる', gloss: 'to eat' };
+  const full = memStorage();
+  const np = Notepad.create(full);
+  ok('saving reports success', np.save(word, ['verb']) === true && np.addTag('1358280', 'た', 'food') === true);
+  full.setItem = () => { throw new Error('QuotaExceededError'); };
+  ok('and failure', !np.save({ ...word, seq: '1' }, []) && !np.addTag('1358280', 'た', 'x') && !np.removeTag('1358280', 'た', 'verb') && !np.remove('1358280', 'た'));
+  ok('which leaves the notepad as it was', np.list().length === 1 && np.list()[0].tags.join() === 'verb,food');
+
   const refusing = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); } };
   const h = ViewHistory.create(refusing);
   let threw = false;
   try { h.record({ kind: 'kanji', char: '食' }); } catch (e) { threw = true; }
   ok('history.record survives a full storage', !threw);
+  try { h.clear(); } catch (e) { threw = true; }
+  ok('and so does history.clear', !threw);
   const s = require('../settings.js').create(refusing);
   s.set({ theme: 'dark' });
   ok('settings keep working for the session', s.get().theme === 'dark' && s.get().romajiInput === true);
+}
+
+// --- a browser that blocks storage throws as soon as it is looked at ---
+{
+  const window = { get localStorage() { throw new Error('SecurityError'); } };
+  const loaded = ['notepad', 'history', 'settings'].map((name) => {
+    const self = {};
+    try { new Function('module', 'self', 'window', fs.readFileSync(path.join(__dirname, `../${name}.js`), 'utf8'))(undefined, self, window); } catch (e) { return null; }
+    return Object.values(self)[0];
+  });
+  ok('the modules still load', loaded.every(Boolean));
+  if (loaded.every(Boolean)) {
+    const [np, h, s] = loaded.map((m) => m.create());
+    ok('and are empty', np.list().length === 0 && h.list().length === 0);
+    s.set({ theme: 'dark' });
+    ok('settings last for the session', s.get().theme === 'dark');
+  }
 }
 
 console.log(`notepad+history: ${pass} passed, ${fail} failed`);

@@ -6,7 +6,11 @@
 // window.history) and Node (require, for tests).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.ViewHistory = factory(window.localStorage);
+  else {
+    let storage = null;
+    try { storage = window.localStorage; } catch (e) { /* the browser blocks it for this site */ }
+    root.ViewHistory = factory(storage);
+  }
 })(typeof self !== 'undefined' ? self : this, function (defaultStorage) {
   'use strict';
 
@@ -26,8 +30,9 @@
       }
     }
 
+    // Storage may be full or blocked; that must not stop an entry from opening.
     function writeAll(entries) {
-      storage.setItem(KEY, JSON.stringify(entries));
+      try { storage.setItem(KEY, JSON.stringify(entries)); } catch (e) { /* not recorded */ }
     }
 
     function key(item) {
@@ -38,12 +43,11 @@
       return readAll();
     }
 
-    // item: {kind: 'word', seq, shard, kanji, reading, gloss} or {kind: 'kanji', char}
+    // item: {kind: 'word', seq, shard, kanji, reading, gloss, kanaFirst} or {kind: 'kanji', char}
     function record(item) {
       const entries = readAll().filter((e) => key(e) !== key(item));
       entries.unshift({ ...item, viewedAt: Date.now() });
-      // Storage may be full or blocked; that must not stop an entry from opening.
-      try { writeAll(entries.slice(0, max)); } catch (e) { /* not recorded */ }
+      writeAll(entries.slice(0, max));
     }
 
     function clear() {

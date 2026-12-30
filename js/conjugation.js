@@ -268,5 +268,13 @@
     return null; // archaic (v2*/v4*), vz/vr/vn/v-unspec, adj-shiku/nari/ku/pn/f/no/t: not attempted
   }
 
-  return { conjugate };
+  // Every table worth showing for an entry, as an array. する nouns that are
+  // na-adjectives as well (安心, 安定) have two: 安心する and 安心な.
+  function conjugateAll(reading, kanji, pos) {
+    const forms = conjugate(reading, kanji, pos);
+    if (!forms) return [];
+    return pos.includes('adj-na') && pos.includes('vs') ? [forms, conjugate(reading, kanji, ['adj-na'])] : [forms];
+  }
+
+  return { conjugate, conjugateAll };
 });
